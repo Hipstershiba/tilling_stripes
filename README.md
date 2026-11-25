@@ -10,6 +10,7 @@ Construído em JavaScript moderno (ES6+) e [p5.js](https://p5js.org/), sem neces
 
 Toda a documentação técnica vive em [`docs/`](docs/README.md); a raiz guarda apenas o app e este README.
 
+- [`docs/design/`](docs/design/README.md) — Design System Adobe Spectrum Darkest, fluxos UX, referências visuais e plano executável V3.
 - [`docs/MANUAL_MANUTENCAO.md`](docs/MANUAL_MANUTENCAO.md) — arquitetura, álgebra D4, persistência, streaming Spout e regras de manutenção.
 - [`docs/instrucoes/`](docs/instrucoes/) — especificações de cada rodada de desenvolvimento.
 - [`docs/relatorios/`](docs/relatorios/) — relatórios de entrega e auditorias independentes de código.
@@ -51,17 +52,24 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
 │   ├── vector_boolean.js      # Booleanas Paper.js headless, transformações D4 na seleção, camadas e I/O SVG
 │   ├── subtile_studio_ui.js   # Modo Estúdio de Subtiles (data-studio-mode="tiles"), grupos/famílias e preview D4
 │   ├── mosaic_engine.js       # Geração macro/micro, escopos de edição, render e snapshots de células
+│   ├── save_status.js         # Estado de persistência por revisão e fila assíncrona de salvamento
 │   ├── state_persistence.js   # Lógica pura de persistência (IndexedDB + localStorage), quotas e histórico
 │   ├── history_nav.js         # Navegação preguiçosa no histórico de geração, orçamento e snapshots
 │   ├── document_snapshot.js   # Captura e aplicação de snapshots de parâmetros do documento para undo entre gerações
 │   ├── spout_output.js        # Sanitização de nomes, probe de mudanças e formatação de quadros para saída Spout
-│   └── ui_format.js           # Formatadores puros de rótulos de escopos de simetria e interface
+│   ├── ui_format.js           # Registro vetorial único de ícones (ICON_PATHS) e formatadores puros de UI
+│   ├── studio_commands.js     # Catálogo compartilhado de comandos, atalhos, disponibilidade e dispatch
+│   ├── ui_fields.js           # Validação numérica, associação de rótulos, seletor de grade e trilho de peças
+│   ├── ui_tool_flyouts.js     # Slots agrupados de ferramentas em #left-toolbar (long-press / clique direito / micro-triângulo)
+│   ├── ui_color_picker.js     # Seletor 2D HSB + RGB/HEX centralizado com prévia ao vivo e reversão em Escape/Cancelar
+│   ├── library_export.js      # Exportação filtrada por conjuntos (JSON editável e ZIP com SVGs)
+│   └── workspace_navigation.js # Menus globais, abas Mosaico/Peças/Biblioteca e rota dedicada #biblioteca
 ├── tests/                     # Suíte com 60 testes automatizados em Node.js puro
-├── tools/                     # Bridge local WebSocket -> SpoutGL em Python (spout_bridge.py / .cmd)
-├── ui_info.js                 # Motor de divulgação progressiva (17 tópicos, popovers e tooltips acessíveis)
+├── tools/                     # Bridge local WebSocket -> SpoutGL em Python e matriz de ícones (icon_board.html)
+├── ui_info.js                 # Motor de divulgação progressiva (19 tópicos, popovers, <kbd> e tooltips ricos sem title nativo duplicado)
 ├── libraries/                 # Bibliotecas p5.min.js, simple-svg.js e paper-core.min.js (v0.12.18, booleanas)
 ├── index.html                 # Estrutura do shell e superfícies de controle
-├── style.css                  # Tema Adobe Illustrator CC Dark e regras visuais responsivas
+├── style.css                  # Folha única consolidada — Adobe Spectrum Darkest, tokens V3 e layout responsivo
 └── sketch.js                  # Controlador principal, UI, atalhos, histórico, canvas e Spout
 ```
 
@@ -70,7 +78,7 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
 ## Ferramentas e Modos de Trabalho
 
 ### 1. Painel do Gerador (`Inspecionar` / `Gerador`)
-- **Artboard**: Dimensões de largura/altura, inversão rápida (W ⇄ H), bloqueio de proporção e ajuste 1:1 à grade.
+- **Artboard**: Dimensões de largura/altura, inversão rápida (`W <-> H`), bloqueio de proporção e ajuste 1:1 à grade.
 - **Grade**: Configuração de Linhas × Colunas, bloqueio de proporção, margem externa, respiro percentual interno e subdivisão de cada bloco ($N = 2 \times \text{subdivisão}$, gerando blocos de $2\times 2$, $4\times 4$, $6\times 6$ ou $8\times 8$ subtiles).
 - **Simetria Global & Interna (4 Modos)**:
   - `Mandala Estrita (D4)`: 8 eixos de simetria com respeito rigoroso aos estabilizadores matemáticos de cada célula. Caso o conjunto de famílias ativas impossibilite tiles invariantes em células fixas, o motor utiliza o **Tile Vazio (#84)** como respiro geométrico garantindo D4 perfeito sem bloquear a geração.
@@ -83,15 +91,15 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
 ### 2. Ferramentas do Editor
 Ferramentas de edição direta na grade com propagação simétrica matemática:
 
-- **🔍 Inspecionar (`V`)**: Exibe coordenadas de bloco, subtile, ID do tile, transformação e órbita no inspetor de hover. É a ferramenta neutra do mosaico: a barra do topo mostra só a identidade dela e o dock direito mantém os painéis estáticos.
-- **✎ Pincel (`B`)**: Pinta células com o tile e rotação ativos. Suporta pincéis inteiros não-cíclicos (1×1 até dimensões de bloco) e Supertiles. Botão direito no mosaico gira o pincel em +90°.
-- **🧹 Borracha (`E`)**: Ativa sempre o pincel vazio (#84), inclusive após usar o carimbo. E repetido mantém a borracha; B restaura o último pincel não vazio e S restaura a captura do carimbo. O escopo e o encaixe continuam valendo.
-- **↻ Girar (`R`)**: Clique esquerdo gira a área em +90°; clique direito gira em -90°. Suporta rotação geométrica D4 ou ciclar variações da mesma família.
-- **⧉ Clonar / Carimbo (`S`)**: Arraste para capturar uma região do mosaico e clique para colar com a simetria ativa (tecla `C` troca para modo de captura).
-- **🔒 Travar Subtiles (`F`)**: Congela subtiles do mosaico para torná-los imunes a novas gerações ou sorteios de semente (`G`). Ação monotônica com modos de congelar e descongelar. Tecla `Shift+F` limpa as travas ativas.
-- **✋ Mão (`H`)**: Move a visualização da prancheta por arrasto. Segurar `Espaço` ativa a Mão temporariamente; Alt+arrasto captura no mosaico.
-- **🔎 Zoom (`Z`)**: Aproxima e afasta o canvas com precisão (ou através de `Ctrl + Roda do Mouse`).
-- **Controle de Cores Estilo Illustrator**: Par de amostras lado a lado (Peça e Fundo) na barra lateral esquerda (`#left-toolbar`), com prévia que preenche todo o chip, inversão rápida (`⇄`) e atalho `X`. Rótulos ficam em `title`/`aria-label`, como nas demais ações da coluna.
+- **Inspecionar (`V`)**: Exibe coordenadas de bloco, subtile, ID do tile, transformação e órbita no inspetor de hover. É a ferramenta neutra do mosaico: a barra do topo mostra só a identidade dela e o dock direito mantém os painéis estáticos.
+- **Pincel (`B`)**: Pinta células com o tile e rotação ativos. Suporta pincéis inteiros não-cíclicos (1×1 até dimensões de bloco) e Supertiles. Botão direito no mosaico gira o pincel em +90°.
+- **Borracha (`E`)**: Ativa sempre o pincel vazio (#84), inclusive após usar o carimbo. E repetido mantém a borracha; B restaura o último pincel não vazio e S restaura a captura do carimbo. O escopo e o encaixe continuam valendo.
+- **Girar (`R`)**: Clique esquerdo gira a área em +90°; clique direito gira em -90°. Suporta rotação geométrica D4 ou ciclar variações da mesma família.
+- **Carimbo (`S`)**: Arraste para capturar uma região do mosaico e clique para colar com a simetria ativa (tecla `C` troca para modo de captura).
+- **Preservar peças (`F`)**: Congela subtiles do mosaico para torná-los imunes a novas gerações ou sorteios de semente (`G`). Ação monotônica com modos de congelar e descongelar. Tecla `Shift+F` limpa as travas ativas.
+- **Mão (`H`)**: Move a visualização da prancheta por arrasto. Segurar `Espaço` ativa a Mão temporariamente; Alt+arrasto captura no mosaico.
+- **Zoom (`Z`)**: Aproxima e afasta o canvas com precisão (ou através de `Ctrl + Roda do Mouse`).
+- **Controle de Cores Estilo Illustrator**: Par de amostras lado a lado (Peça e Fundo) na barra lateral esquerda (`#left-toolbar`), com prévia que preenche todo o chip, inversão rápida e atalho `X`. Rótulos ficam em `title`/`aria-label`, como nas demais ações da coluna.
 
 ### 3. Modo Estúdio de Subtiles & Gestão de Famílias (`Subtiles` / `Ctrl+E`)
 Ambiente integrado na mesma janela (`data-studio-mode="tiles"`) respeitando as 5 superfícies da UI e mantendo a saída Spout do mosaico ao vivo:
@@ -177,52 +185,60 @@ A interface adota a taxonomia de cinco superfícies estritas com responsabilidad
 
 1. **Barra Superior (`#top-control-bar` — Ajustes da Ferramenta Ativa)**:
    - Segue a **Control Bar** do Illustrator: identifica a ferramenta ativa (`#topToolContext`) e mostra apenas as opções dela.
-   - **Anatomia**: uma faixa única e plana de 48 px, sem cartões por grupo. As zonas — identidade, opções da ferramenta, seleção e prancheta de Subtiles — são separadas por fios de 1 px e obedecem a uma métrica só: `--top-ctl-h` (28 px de altura), `--top-ctl-r` (raio de 6 px) e `--top-zone-gap` (respiro entre zonas). A barra não muda de altura nem quebra linha; em larguras menores só o respiro diminui e a marca textual sai abaixo de 1180 px.
-   - **Nome único**: `#topToolName` é a única fonte do nome da ferramenta. Não existe rótulo de grupo repetindo "Pincel", "Girar" ou "Preservar" ao lado do nome; o nome completo e a instrução ficam no `title` e nos tópicos de info.
-   - **Pincel / Carimbo**: tamanho (`#brushSizeControl`, campo único com passos `−`/`+` e o encaixe como divisória interna) e ampliar editor (`#btnExpandBrushEditor`); a paleta e o construtor ficam no painel Pincel do dock.
+   - **Anatomia**: faixa plana com altura base de 44 px (`--top-bar-h: 44px`), sem cartões por grupo. As zonas — identidade, opções da ferramenta, seleção e prancheta de Peças — são separadas por fios de 1 px e obedecem a uma métrica só (`--control-h: 30px`, `--radius-control: 3px`).
+   - **Nome único**: `#topToolName` é a única fonte do nome da ferramenta; no modo ícone-puro ele fica oculto visualmente mantendo acessibilidade, enquanto o nome completo e a instrução ficam no tooltip rico e nos tópicos de info.
+   - **Pincel / Borracha / Carimbo**: `#ctxPaint` reúne `L × A`, `#brushRatioLock`, `#btnToggleBrushSnap`, `#supertileBuilderCanvas`, `#btnOpenBrushPreview` e ações D4 direto na barra contextual; a paleta pesquisável permanece em `#panel-edit-brush`, no dock.
    - **Girar / Espelhar**: área (`#rotateToolOptionsWrap`), ajuste ao bloco, modo Conjunto/Individual e Tipo (Giro 90°/Família); o grupo Tipo não aparece na ferramenta Espelhar.
    - **Preservar**: contagem, ação Preservar/Liberar, tamanho, ajuste ao bloco e limpar preservações (`#btnFreezeClearSelection`).
    - **Seleção (Carimbo mover)**: área, peças e limpar (`#selectionSummary`).
    - **Inspeção, Mão e Zoom** não têm ajustes próprios: a barra mostra só a identidade da ferramenta.
-   - Nenhum controle estático de documento fica aqui; eles vivem no dock direito.
+   - Nenhum controle estático de documento fica aqui; eles vivem no dock direito e no trilho utilitário.
 
-2. **Barra Lateral Esquerda (`#left-toolbar` — Ferramentas)**:
-   - Estrutura em duas colunas compactas reunindo:
-     - 7 Ferramentas essenciais: Inspecionar (`V`), Pincel (`B`), Girar (`R`), Carimbo (`S`), Travar Subtiles (`F`), Pan (`H`) e Zoom (`Z`).
-     - Guias visuais: Eixos (`A`), Blocos (`Shift+B`), Peças (`M`) e Órbitas (`O`), em grade 2×N de 48×38 px com estado ativo igual ao das ferramentas.
-     - Par de cores Peça/Fundo (`.illustrator-color-widget`) em chips de 32 px com prévia de 24 px e botão fantasma de inversão (`X`).
+2. **Barra Lateral Esquerda (`#left-toolbar` — Ferramentas, 88 px em 2 cols / 44 px em 1 col)**:
+   - Estrutura em duas colunas compactas (alternável para 1 coluna via `#toggleToolbarColumns`) reunindo:
+     - **Slots de Ferramentas em Mosaico**: Inspecionar (`V`), Seleção (`Retângulo Shift+M` / `Pincel de seleção W`), Pincel (`B`), Borracha (`E`, visível), Carimbo (`S`), Transformar (`Girar R` / `Espelhar O`), Preservar (`F`), e par pareado Mão (`H`) + Zoom (`Z`).
+     - **Guias visuais**: Eixos (`A`), Blocos (`Shift+B`), Peças (`M`) e Órbitas (`O`).
+     - **Par de cores Peça/Fundo** (`.illustrator-color-widget`) sobreposto estilo Photoshop, com inversão rápida (`X`) e Color Picker 2D HSB centralizado (`#studioColorDialog`).
    - A coluna segue o padrão do Illustrator: só ferramentas, guias e cores.
 
-3. **Barra Inferior de Status (`#status-bar` — A Visão e Saída)**:
+3. **Barra Inferior de Status (`#status-bar`, 32 px — A Visão e Saída)**:
    - Zona esquerda: Grupo de zoom integrado (`.zoom-widget`) com `[−] [100% ▾] [+] [Ajustar] [1:1]`.
-   - Zona central: Dimensões em pixels, contagem de grade/órbitas e Inspetor de Hover com reticências automáticas (`text-overflow: ellipsis`) em resoluções compactas.
+   - Zona central: Dimensões em pixels, contagem de grade/órbitas e Inspetor de Hover com reticências automáticas (`text-overflow: ellipsis`) visível até `1280×720` e `1093×614`.
    - Zona direita: Controles de streaming Spout (`#spoutToggle`, `#spoutName`), indicador de status de conexão e Central de Ajuda (`#btnHelp` / `?`).
 
 4. **Trilho de Utilitários (`#utility-rail` — Ferramentas de Documento)**:
    - Faixa vertical de 40 px entre o canvas e o dock direito; concentra as ferramentas de documento que não precisam de largura permanente.
    - **Histórico (`#dock-history`)**: botão `#btnToggleHistory`; a lista (`#seedHistoryList`) abre à esquerda do trilho.
    - **Peças permitidas (`#railTogglePieces` / `#railFlyoutPieces`)**: flyout com altura fixa; a lista de famílias rola dentro.
-   - **Documento (`#railToggleDocument` / `#railFlyoutDocument`)**: Prancheta, Grade, margem e respiro em grade compacta de duas colunas, com rótulos W/H, R/C e M/P no padrão do Illustrator.
+   - **Documento (`#railToggleDocument` / `#railFlyoutDocument`)**: Prancheta, Grade, margem e respiro em grade compacta de duas colunas, com rótulos `L/A`, `R/C` e `M/P`.
    - **Biblioteca (`#railOpenLibrary`)**: atalho para a página própria no rodapé do trilho.
    - Os flyouts abrem para a esquerda, sobre o canvas, e permanecem abertos até o mesmo botão ser clicado de novo ou outro item do trilho abrir. Não fecham ao clicar fora.
-   - O trilho é `mosaic-mode-only`: some no criador de peças, devolvendo a largura ao canvas.
+   - O trilho é `mosaic-mode-only`: some no criador de peças, devolvendo a largura ao canvas (onde dá lugar ao `#piecesUtilityRail` para variantes D4 `2×4`).
 
-5. **Dock Lateral Direito (`#right-dock` — Painéis Estáticos)**:
-   - **Gerador (`#dock-generator`)**: faixa fixa logo abaixo do cabeçalho do dock, com o botão **Gerar** (`G`) e a navegação de sementes (`#seedInput`, `#btnPrevSeed`, `#btnNextSeed`). Permanece visível no modo mosaico.
+5. **Dock Lateral Direito (`#right-dock`, 320 px em Mosaico / 304 px em Peças — Painéis Estáticos)**:
+   - **Gerador (`#dock-generator`)**: faixa fixa logo abaixo do cabeçalho do dock, com o botão **Gerar** (`G`), navegação de sementes (`#seedInput`, `#btnPrevSeed`, `#btnNextSeed`), switch **Encaixe** e **Variedade**. Permanece visível no modo mosaico.
    - **Exportar (`#dock-export`)**: faixa fixa no rodapé do dock, com seletor PNG/SVG (`#exportFormatSelect`) e botão de download (`#btnExport`).
    - **Grupo superior em abas**: `#panelSymmetryGroup` reúne **Simetria** (`#panel-symmetry`) e **Escopo** (`#panel-edit-scope`) em `#propertiesTabs`, com o desfazer/refazer no mesmo cabeçalho. Só uma aba fica visível e o corpo rola por dentro.
-   - **Pincel sozinho**: `#panel-edit-brush` ocupa o restante da altura, com construtor fixo e paleta rolável. O dock em si não rola; a ferramenta ativa não troca o conteúdo.
-   - **Gaveta Recolhida (`body.right-dock-collapsed`)**: Dock recolhe para régua vertical de 44 px (`--dock-rail-w: 44px`), ocultando os painéis roláveis, o gerador e a exportação e expandindo a área útil do canvas.
+   - **Pincel sozinho**: `#panel-edit-brush` ocupa o restante da altura com a paleta pesquisável rolável. O dock em si não rola; a ferramenta ativa não troca o conteúdo.
+   - **Gaveta Recolhida (`body.right-dock-collapsed`)**: Dock recolhe para régua vertical de 40 px (`--dock-rail-w: 40px`), ocultando os painéis roláveis, o gerador e a exportação e expandindo a área útil do canvas.
 
 ### Iconografia
 
-Todo ícone da interface vem do registro único em `core/ui_format.js` (`ICON_PATHS`, 111 glifos). O `index.html` declara apenas slots (`<span class="icon-slot" data-icon-slot="nome">`) que `UiFormat.hydrateIcons()` troca pelo SVG canônico no boot; `sketch.js` e `core/subtile_studio_ui.js` chamam `UiFormat.icon(nome, tamanho)`.
+Todo ícone da interface vem do registro único em `core/ui_format.js` (`ICON_PATHS`, 132 glifos atualmente). O `index.html` declara apenas slots (`<span class="icon-slot" data-icon-slot="nome">`) que `UiFormat.hydrateIcons()` troca pelo SVG canônico no boot; `sketch.js`, `core/ui_fields.js`, `core/ui_color_picker.js` e `core/subtile_studio_ui.js` chamam `UiFormat.icon(nome, tamanho)`.
 
 - Grade de 24 × 24 com área viva de 20 × 20 e traço 1,75 em 16 px, ajustado por tamanho para manter o peso óptico.
-- Escala de tamanhos 12 / 14 / 16 / 18 / 22 px; `fill` só para resultado, área preenchida, cópia espelhada e a caneta (glifo sólido de `pen-tool-svgrepo-com.svg`).
-- Um nome por significado; aliases gráficos são declarados no teste (`flipX` / `mirror` / `symmetry`).
+- Escala de tamanhos 12 / 14 / 16 / 18 / 22 px; `fill` só para resultado, área preenchida, cópia espelhada e a caneta.
+- Um nome por significado (colisões resolvidas com `isolate`, `openInStudio`, `rename`, `convertToPath`, `d4Variants`, `d4Id`..`d4Mad`, `exportSvg`, `exportJson`, `exportGroups`); aliases gráficos explícitos declarados no teste.
+- **8º Invariante (Tolerância Zero a Emojis e Símbolos Unicode de UI)**: é proibido usar emojis ou símbolos Unicode como ícone na UI, scripts ou documentação viva, assim como escrever `<svg>` manual ou CSS `mask: url("data:image/svg+xml...")` fora de `core/ui_format.js`; todo ícone deve vir do registro único, em paridade 100% com `tools/icon_board.html`.
 - Tamanho e traço não são mais definidos por CSS: o registro é a fonte da verdade.
-- Contrato: `tests/test_icon_system.js`. Diagnóstico e decisões em [`docs/ux/REVISAO_ICONES_2026-10-29.md`](docs/ux/REVISAO_ICONES_2026-10-29.md).
+- Contrato: `tests/test_icon_system.js`. Diretrizes atuais em [`docs/design/`](docs/design/README.md) (histórico anterior em [`docs/ux/REVISAO_ICONES_2026-10-29.md`](docs/ux/REVISAO_ICONES_2026-10-29.md)).
+
+### Revisão Adobe Spectrum Darkest & Fluxos Integrados (V3 — 24/11/2026)
+
+- **Folha CSS Única & Tokens Darkest (`style.css`)**: as 5 folhas de patch paralelas foram consolidadas numa única `style.css` com tema Adobe Spectrum Darkest (`#141414` pasteboard, `#1e1e1e`/`#262626` painéis, `#2e2e2e` controles, `#2680eb` acento ativo / CTA `Gerar`), zero checkboxes nativos visíveis (switches, checks e radios flat `.spectrum-switch`/`.spectrum-checkbox`/`.spectrum-radio`), alvos mínimos `>= 24×24 px`, rolagem silenciosa em `#left-toolbar` e inspetor `#statusHoverInspector` preservado até `1280×720`.
+- **Padrão Adobe Puro (`core/ui_tool_flyouts.js`)**: `#left-toolbar` agrupa sub-ferramentas em slots com micro-triângulo inferior direito (Mosaico: `Retângulo`/`Pincel de seleção`, `Girar`/`Espelhar`; Peças: `Caneta`/`Curvar`, `Formas`), preservando os 60 IDs congelados no DOM e mantendo `#toolEraser` (`E`) diretamente visível; `#ctxPaint` retornou à `#top-control-bar` contextual; `#dock-generator` e `#dock-export` permanecem no `#right-dock`; e `core/workspace_navigation.js` sincroniza menus contextuais por ambiente e restaura o foco ao botão `[data-studio-view]` visível ao fechar a Biblioteca.
+- **Overlays Adobe (`core/ui_color_picker.js` & `ui_info.js`)**: Color Picker 2D HSB (`Sat × Bright` + barra `Hue`, comparador *Nova / Anterior*, campos HSB/RGB/`#HEX`, amostras rápidas e prévia ao vivo com reversão completa em `Cancelar`/`Escape`) centralizado via `margin: auto`; tooltips ricos (`Nome` + `<kbd>` + dica opcional) com suspensão automática de `title` via `data-suspended-title` e todos os `<kbd>` visíveis na Central `?`.
+- **Fluxos Integrados (`Peças` + `Biblioteca`)**: em `Peças`, faixa inline `#tileQuickStrip` na base do viewport (troca no conjunto, `+` Nova, Duplicar, renomear inline e recolhimento) e popover de variantes D4 `2×4` à esquerda do `#piecesUtilityRail` com `#btnCloseD4Flyout`. Na `Biblioteca` estilo Adobe Bridge, seleção imediata (0 ms), duplo-clique em peças padrão e customizadas, ações de cartão apenas no hover/foco/seleção, `Importar SVG` direto na barra, sidebar esquerda `Conjuntos` e inspetor direito com switches *Ativo no Mosaico* sincronizados ao gerador (`allowedTiles`) e prévia contínua `2×2` em D4 (`#libraryD4PreviewCanvas`).
 
 ---
 
@@ -266,7 +282,7 @@ node tests/run_all.js
    - `test_info_scopes_source.js`: Fonte canônica única para os 6 escopos de simetria conectando UI, popover e motor.
    - `test_info_aria.js`: Acessibilidade ARIA (`aria-expanded`, `aria-controls`, `aria-haspopup`) e foco nos componentes informativos.
    - `test_editor_ui_state.js`: Matriz de visibilidade do editor, seletores CSS `.hidden` e cursores de ferramentas.
-   - `test_info_ui_state.js`: Validação dos 17 tópicos de informação, singleton popover/tooltip e widget Illustrator.
+   - `test_info_ui_state.js`: Validação dos 19 tópicos de informação, singleton popover/tooltip e widget Illustrator.
    - `test_ui_microcopy.js`: Regra de microcopy do chrome, nome curto, ícone antes do texto, tooltip, tópico de info existente e ausência de frases explicativas permanentes.
    - `test_viewport_pan_zoom.js`: Navegação de viewport, pan 2D contínuo via CSS transforms, atalhos de centralização 100% e ajuste.
    - `test_brush_sizing_snap.js`: Pincel com tamanhos inteiros não-cíclicos, ajuste ao bloco (`Ctrl+U` / `Shift`) e atalho da borracha (`E`).
@@ -329,7 +345,7 @@ node tests/run_all.js
 
 ### Guias e Documento
 - `G`: Sortear nova semente aleatória (*Seed*)
-- `◀` / `▶` (Setas Esquerda / Direita): Navegar pelo histórico de sementes geradas
+- `Setas Esquerda / Direita` (`ArrowLeft` / `ArrowRight`): Navegar pelo histórico de sementes geradas
 - `A`: Mostrar/ocultar eixos de simetria
 - `Shift + B`: Mostrar/ocultar grade de blocos
 - `M`: Mostrar/ocultar grade de subtiles
@@ -345,7 +361,7 @@ SVG unitário usa margem zero por padrão, independente do respiro do mosaico. F
 
 Persistência canônica: `tiling_stripes_studio_v3_state`, IndexedDB `TilingStripesDB_v1` / `studio_state`. Os dados da chave e do banco antigos continuam legíveis e não são apagados pela migração.
 
-Graphify: `.\venv\Scripts\python.exe -m graphify query "símbolo"`. Sincronização: `scripts/sync_knowledge.ps1`. Abra `_local/obsidian_vault` como vault no Obsidian e use `INICIO_WORKSPACE.md`; o grafo AST e suas notas são artefatos locais ignorados pelo Git. A suíte agora reúne 60 testes; os 60 controles congelados pertencem ao contrato original do mosaico, não ao total de elementos do novo Estúdio.
+Graphify: `.\.venv\Scripts\python.exe -m graphify query "símbolo"`. Sincronização: `scripts/sync_knowledge.ps1`. Abra `_local/obsidian_vault` como vault no Obsidian e use `INICIO_WORKSPACE.md`; o grafo AST e suas notas são artefatos locais ignorados pelo Git. A suíte agora reúne 60 testes; os 60 controles congelados pertencem ao contrato original do mosaico, não ao total de elementos do novo Estúdio.
 
 O botão **Editar peças** fica na grade de ferramentas da barra esquerda. Ao abrir o criador, ele muda para **Voltar ao mosaico**, seguido pelas ferramentas vetoriais. Propriedades, camadas, órbita D4 e biblioteca continuam no dock direito. O atalho `Ctrl+E` alterna os modos.
 
@@ -376,7 +392,7 @@ O criador abre na visualização **1×1 Mestre**, com mais espaço para desenhar
 
 No canvas, **V** ativa Seleção; **Shift+clique** adiciona ou remove um objeto, **arrastar no vazio** seleciona por área e **Shift+arrastar no vazio** acrescenta à seleção existente. **Todos / Ctrl+A** seleciona os objetos visíveis e destravados. O Pathfinder fica expandido por padrão em Propriedades. Unir, Subtrair, Interseção e Excluir são habilitados com dois ou mais objetos elegíveis; em peças protegidas, os quatro comandos ficam visíveis e desabilitados. O recolhimento manual é preservado durante as atualizações do painel. A seleção permanece ao trocar de aba; **Ctrl+Z** desfaz edições e booleanas.
 
-Na Biblioteca, **conjunto** é o nome de interface para os grupos de famílias existentes no modelo de dados. Há busca, filtros Todos / Meus subtiles / Padrão, filtro por conjunto, Expandir/Recolher e Localizar atual. Os metadados da família selecionada ficam junto da biblioteca. Cada família reúne um mestre e suas variantes D4; mover uma família para outro conjunto preserva suas variantes. Os formatos de persistência e os IDs canônicos 0–84 permanecem iguais.
+Na Biblioteca, **conjunto** é o nome de interface para os grupos de famílias existentes no modelo de dados. Há busca, controle de escala das miniaturas (`#libThumbScaleSlider`), filtros **Todos / Meus / Padrão / Ativas no Mosaico**, alternador **Ativo no Mosaico** por conjunto e por peça, filtro por conjunto, Expandir/Recolher, Localizar atual, botões `Nova` / `Importar SVG` e prévia contínua `2×2` D4 no inspetor. Os metadados da família selecionada ficam junto da biblioteca. Cada família reúne um mestre e suas variantes D4; mover uma família para outro conjunto preserva suas variantes. Os formatos de persistência e os IDs canônicos 0–84 permanecem iguais.
 
 
 A exclusão de uma família pede apenas a confirmação da ação e informa seu uso; não baixa backup automaticamente nem limpa o histórico vetorial das outras famílias. Exportar a biblioteca continua disponível quando desejado. Referências à família excluída continuam sendo convertidas para o Tile Vazio (#84). A guia visual **Subtiles** usa ciano com a mesma espessura e opacidade dos limites de blocos (1,5 px; alfa 165/255), sem contorno adicional; a guia Blocos usa lilás para diferenciar as escalas; continua opcional e não aparece nas exportações nem na saída Spout.
@@ -496,7 +512,7 @@ No editor vetorial, os botões de giro e espelhamento usam o centro da caixa da 
 
 Na barra lateral esquerda do mosaico, Retângulo (Shift+M) e Pincel de seleção (W) selecionam células inteiras. Arrastar dentro da região move seu conteúdo, mantendo o ponto de pega; arrastar fora dela inicia outra seleção. O movimento só altera a origem ao soltar em um destino válido e gera uma única entrada de desfazer. Escape cancela o gesto sem apagar células. O pincel usa diâmetro independente, ajustável por −/+, roda ou botões, e interpola eventos rápidos sem lacunas. S ativa Clonar para aplicar cópias da região capturada, sem apagar a fonte; C/Alt+arraste recapturam. T alterna as duas ferramentas. A seleção não replica por simetria; a clonagem usa o escopo ativo. Botões separados de Estampar, Mover e Capturar região foram retirados. O laço foi removido e L permanece disponível apenas como Elipse no editor vetorial. A origem da seleção é transitória e invalidada por regeneração, restauração ou recarga.
 
-Ferramentas, guias, simetrias, escopos, biblioteca, importação/exportação, pincel e propriedades usam ícones com nomes curtos e acessíveis nos tooltips, também disponíveis pelo foco. Valores numéricos, abas, nomes do usuário e confirmações mantêm texto. Instruções ficam na ajuda ou nos tooltips; não acrescentar tutoriais, avisos de sucesso ou descrições redundantes aos painéis. A captura mostra apenas as dimensões durante o gesto. `tests/test_region_transfer.js` cobre sobreposição, máscaras, limites, preservações e cancelamento da duplicação; os testes vetoriais cobrem o pivô e Alt+arraste. Gate: 52 suítes.
+Ferramentas, guias, simetrias, escopos, biblioteca, importação/exportação, pincel e propriedades usam ícones com nomes curtos e acessíveis nos tooltips, também disponíveis pelo foco. Valores numéricos, abas, nomes do usuário e confirmações mantêm texto. Instruções ficam na ajuda ou nos tooltips; não acrescentar tutoriais, avisos de sucesso ou descrições redundantes aos painéis. A captura mostra apenas as dimensões durante o gesto. `tests/test_region_transfer.js` cobre sobreposição, máscaras, limites, preservações e cancelamento da duplicação; os testes vetoriais cobrem o pivô e Alt+arraste. Gate: 60 suítes.
 
 
 ### Espaço dos ícones e atalhos de seleção — 28/10/2026
@@ -539,7 +555,7 @@ Organização comum das ferramentas: Mão e Zoom encerram a grade principal de F
 
 ### Ergonomia do editor — 29/10/2026
 
-Propriedades é a primeira aba. Para uma forma selecionada, a ordem é Geometria → Aparência → Alinhar/Transformar → bases de fita → Pathfinder (expandido por padrão). Ferramentas de desenho abrem Propriedades; Seleção e Seleção direta preservam a aba escolhida, permitindo trabalhar na pilha de Camadas. A barra esquerda contém ferramentas e guias; as opções de Curvar ficam em Propriedades. O atalho Biblioteca abre uma página própria sem alterar o estado do editor; o retorno preserva zoom, ferramenta e aba contextual. A página Biblioteca concentra catálogo, busca, conjuntos e detalhes da peça; SVG de subtiles e backup ficam no menu Biblioteca. Os 60 IDs congelados, as cinco superfícies e o schema v3 permanecem preservados.
+Propriedades é a primeira aba. Para uma forma selecionada, a ordem é Geometria → Aparência → Alinhar/Transformar → Pathfinder (com ações de alinhamento e Pathfinder promovidas à barra superior contextual; o bloco Bases foi removido na revisão V3). Ferramentas de desenho abrem Propriedades; Seleção e Seleção direta preservam a aba escolhida, permitindo trabalhar na pilha de Camadas. A barra esquerda contém ferramentas e guias; as opções de Curvar ficam em Propriedades. O atalho Biblioteca abre uma página própria sem alterar o estado do editor; o retorno preserva zoom, ferramenta e aba contextual. A página Biblioteca concentra catálogo, busca, conjuntos e detalhes da peça; SVG de subtiles e backup ficam no menu Biblioteca. Os 60 IDs congelados, as cinco superfícies e o schema v3 permanecem preservados.
 
 
 ### Menus e página Biblioteca — 29/10/2026

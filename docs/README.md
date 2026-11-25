@@ -5,8 +5,9 @@
 ```
 docs/
 ├── README.md                  este índice
+├── design/                    Design System Adobe Spectrum Darkest, fluxos UX, referências visuais e plano ativo V3
 ├── MANUAL_MANUTENCAO.md       arquitetura, álgebra D4, persistência e regras de manutenção
-├── ux/                       auditoria e plano executável de interface/experiência
+├── ux/                        acervo histórico (outubro/2026) de auditorias e planos anteriores de UI/UX
 ├── instrucoes/                o que foi pedido em cada rodada
 ├── relatorios/                o que foi entregue e o que foi auditado
 └── analise/                   pranchas da análise de famílias e conjuntos
@@ -14,9 +15,19 @@ docs/
 
 ---
 
-## Interface e experiência — estado atual
+## Design System, UX e Plano Ativo (`design/`)
 
-A **reforma visual de 28/10/2026** foi implementada: nova hierarquia, densidade e sistema visual das cinco superfícies (com o trilho de utilitários), com antes/depois medido. É o documento a ler primeiro para entender a aparência e o comportamento atuais.
+A partir da revisão de **24/11/2026**, **`docs/design/` é a fonte canônica de verdade** para experiência do usuário, visual (padrão Adobe Photoshop / Illustrator / Bridge em **Adobe Spectrum Darkest**), minimalismo textual, iconografia vetorial única (8º Invariante: Zero Emojis) e continuidade de desenvolvimento:
+
+- [`design/README.md`](design/README.md) — índice, ordem de leitura e separação entre estado atual (V2), alvo em execução (V3) e regras permanentes pós-plano.
+- [`design/DESIGN_SYSTEM_ADOBE_SPECTRUM.md`](design/DESIGN_SYSTEM_ADOBE_SPECTRUM.md) — tokens `:root`, Minimalismo Adobe, 8º Invariante (Tolerância Zero a Emojis), controles flat, tooltips ricos, Color Picker 2D HSB e Checklist de 7 Portas.
+- [`design/FLUXOS_E_ARQUITETURA_UX.md`](design/FLUXOS_E_ARQUITETURA_UX.md) — geografia das 5 superfícies (Padrão Adobe Puro), slots agrupados, menus contextuais e jornadas em **Mosaico**, **Peças** e **Biblioteca**.
+- [`design/PLANO_EXECUCAO_SPECTRUM_V3.md`](design/PLANO_EXECUCAO_SPECTRUM_V3.md) — quadro vivo de status das **Frentes 0–6**, inventário de bugs auditados e protocolo de retomada entre sessões.
+- [`design/referencias/README.md`](design/referencias/README.md) — 4 mockups visuais aprovados + lista explícita de ressalvas contra alucinações visuais de IA.
+
+## Interface e experiência — acervo histórico (`ux/`)
+
+A **reforma visual de 28/10/2026** (V2) representa o baseline anterior à consolidação Spectrum V3; seus documentos permanecem em `ux/` para rastreabilidade histórica. Em caso de conflito, `design/` sempre prevalece.
 
 - [Revisão visual de 28/10/2026](ux/REVISAO_VISUAL_2026-10-28.md) — diagnóstico visual com evidências, direção adotada, mudanças por superfície, antes/depois medido, riscos e próximos passos. As capturas ficam em `ux/evidencias/revisao-2026-10-28/`, pasta local ignorada pelo Git.
 - [Revisão de ícones de 29/10/2026](ux/REVISAO_ICONES_2026-10-29.md) — inventário dos 175 SVGs, colisões semânticas, registro único de 111 ícones, grade e pesos, antes/depois das ferramentas e contrato `tests/test_icon_system.js`. A prancha viva fica em `tools/icon_board.html`; as capturas, em `ux/evidencias/revisao-icones-2026-10-29/`, pasta local ignorada pelo Git.
@@ -67,11 +78,11 @@ As imagens da análise ficam em [`analise/`](analise/): atlas das 31 famílias, 
 
 1. **Para entender o app:** comece pelo [README](../README.md) e depois pelo
    [manual](MANUAL_MANUTENCAO.md).
-2. **Para executar a revisão de interface:** leia o [plano de UI/UX](ux/PLANO_IMPLEMENTACAO_UI_UX.md)
-   e sua auditoria; as tarefas ainda planejadas estão indicadas no quadro de acompanhamento.
-3. **Para retomar outra rodada:** identifique a instrução vigente e confira no código o que
-   já foi implementado. Relatórios e auditorias antigos descrevem a base de sua própria rodada;
-   não são uma comprovação automática do estado atual.
+2. **Para trabalhar em UI/UX, iconografia ou implementar o plano V3:** leia o diretório
+   [design/](design/README.md) e as skills `.agents/skills/adobe-ui-design-system/SKILL.md` e
+   `.agents/skills/tiling-invariants-gate/SKILL.md`.
+3. **Para consultar histórico anterior (outubro/2026):** os relatórios de `ux/`, `instrucoes/` e
+   `relatorios/` descrevem a base de sua própria rodada e não substituem `design/` nem o código atual.
 
 ## Notas de manutenção
 
