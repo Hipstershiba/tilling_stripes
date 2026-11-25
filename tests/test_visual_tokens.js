@@ -48,7 +48,8 @@ console.log('✓ Shared type/target scale and command SVG safety verified.');
 // Production tooltip handlers keep the whole instruction and restore ARIA hints.
 const vm = require('vm');
 const source = fs.readFileSync(require.resolve('../ui_info.js'), 'utf8');
-const attributes = {title: 'Pincel (B) • Alt+arraste captura; Shift inverte o encaixe.', 'aria-describedby': 'existingHint'};
+const expectedTitle = 'Pincel (B) • Alt+arraste captura; Shift inverte o encaixe.';
+const attributes = {title: expectedTitle, 'aria-describedby': 'existingHint'};
 const trigger = {dataset: {}, getAttribute: key => attributes[key] || null,
   setAttribute(key, value) {attributes[key] = value;}, removeAttribute(key) {delete attributes[key];},
   closest(selector) {return selector === '#infoPopover' ? null : trigger;}, contains: node => node === trigger,
@@ -64,11 +65,15 @@ for (const name of ['handleTooltipEnter', 'handleTooltipLeave', 'showTooltip', '
   vm.runInContext(source.slice(start, source.indexOf('\n  }', start) + 4), context);
 }
 context.handleTooltipEnter({target: trigger});
-assert.equal(hidden, false); assert.equal(tooltip.textContent, attributes.title);
+assert.equal(hidden, false); assert.equal(tooltip.textContent, expectedTitle);
+assert.equal(attributes.title, undefined, 'Native title must be suspended during tooltip display');
+assert.equal(attributes['data-suspended-title'], expectedTitle);
 assert.equal(attributes['aria-describedby'], 'existingHint uiTooltip');
 assert.equal(tooltip.style.left, '1072px'); assert.equal(tooltip.style.top, '794px');
 context.handleTooltipLeave({target: trigger, relatedTarget: null});
 assert.equal(hidden, true); assert.equal(attributes['aria-describedby'], 'existingHint');
+assert.equal(attributes.title, expectedTitle, 'Native title must be restored on leave');
+assert.equal(attributes['data-suspended-title'], undefined);
 console.log('✓ Tooltip title/focus path preserves full text, viewport bounds and prior accessible descriptions.');
 
 // Render the production help and exercise a context change before document dismissal.
@@ -147,3 +152,165 @@ console.log('✓ Property actions retain distinct filled boolean results and the
 
 assert(propertyButtons[4].innerHTML.includes('data-icon="copy"'), 'The protected-piece copy action must retain the copy icon');
 console.log('✓ Visual tokens and property action icons verified.');
+
+// Repeated refresh/iconizePropertyActions must keep Align + Pathfinder in #topPieceTransform idempotently.
+const hostEl = { children: [], replaceChildren(...nodes) { this.children = nodes; nodes.forEach(n => { n.parentElement = hostEl; }); } };
+const actionsNode = { parentElement: null, className: 'vec-selection-actions' };
+const boolNode = { parentElement: null, className: 'vec-bool-strip' };
+const propsHost = { querySelector: sel => (sel.includes('vec-selection-actions') && actionsNode.parentElement === propsHost ? actionsNode : null) };
+const boolHost = { querySelector: sel => (sel.includes('vec-bool-strip') && boolNode.parentElement === boolHost ? boolNode : null), replaceChildren() { boolNode.parentElement = null; } };
+actionsNode.parentElement = propsHost;
+boolNode.parentElement = boolHost;
+hostEl.querySelector = sel => (sel.includes('vec-selection-actions') ? hostEl.children.find(c => c === actionsNode) : hostEl.children.find(c => c === boolNode)) || null;
+const pfSec = { classList: { hidden: false, toggle(_c, on) { this.hidden = on; } } };
+const idemCtx = vm.createContext({
+  document: {
+    getElementById: id => ({ topPieceTransform: hostEl, tilePathfinderContainer: boolHost, tilePathfinderSection: pfSec, 'dock-workspace-tiles': { dataset: { selectionState: 'selected' } } }[id] || null),
+    querySelector: sel => (sel.includes('#vecPropsContainer') ? propsHost.querySelector(sel) : null)
+  }
+});
+const placeStart = propertySource.indexOf('  function placeSelectionActionsInControlBar()');
+vm.runInContext(propertySource.slice(placeStart, propertySource.indexOf('\n  function iconizePropertyActions()', placeStart)) + '\nplaceSelectionActionsInControlBar(); placeSelectionActionsInControlBar();', idemCtx);
+assert.equal(hostEl.children.length, 2, 'Idempotent placement must keep both selection actions and Pathfinder across refreshes');
+assert.equal(pfSec.classList.hidden, true, 'Original Pathfinder section hides cleanly once strip moves to top control bar');
+
+// Focusin without :focus-visible (e.g., modal cancel focus return) must not resurrect #uiTooltip.
+let modalFocusVisible = false;
+const focusTrigger = { dataset: {}, getAttribute: () => 'Cor', setAttribute() {}, removeAttribute() {},
+  closest: s => s === '#infoPopover' ? null : focusTrigger, contains: n => n === focusTrigger,
+  matches: () => modalFocusVisible, getBoundingClientRect: () => ({ left: 40, top: 40, width: 24, bottom: 64 }) };
+hidden = true;
+context.hideTooltip();
+context.handleTooltipEnter({ type: 'focusin', target: focusTrigger });
+assert.equal(hidden, true, 'Programmatic focus return without :focus-visible must not open #uiTooltip');
+modalFocusVisible = true;
+context.handleTooltipEnter({ type: 'focusin', target: focusTrigger });
+assert.equal(hidden, false, 'Keyboard :focus-visible focus still shows #uiTooltip');
+console.log('✓ #topPieceTransform idempotency & focusin tooltip suppression verified.');
+
+// Regression guards for V3 visual polish round:
+// A) #left-toolbar 2-col tool grids use row flow (never dense) so Mão + Zoom sit on the same row.
+const toolGridRule = /#left-toolbar :is\(\.sidebar-section, \.sidebar-disclosure-body\) :is\(\.tools-grid-2col, \.vec-snap-row\)\s*\{([^}]*)\}/.exec(css);
+assert(toolGridRule && /grid-auto-flow:\s*row\s*;/.test(toolGridRule[1]) && !/row\s+dense/.test(toolGridRule[1]),
+  '#left-toolbar tool grids must use grid-auto-flow: row (not row dense) so Mão and Zoom stay paired');
+assert(/#left-toolbar #mosaicToolsGrid > #toolPan,\s*#left-toolbar #vecToolsGrid > #btnTileViewPan\s*\{\s*grid-column-start:\s*1\s*;/.test(css),
+  'Mão must force column 1 in both Mosaico and Peças 2-column tool grids');
+
+// B) Biblioteca compact vertical cards keep compact default sizing, allow 75% zoom shrink, and wrap hover actions cleanly.
+const libCardMin = parseFloat(resolve('--lib-card-min'));
+assert(libCardMin >= 116 && libCardMin <= 156, `--lib-card-min (${libCardMin}px) must stay compact between 116px and 156px`);
+const libActionsRules = [...css.matchAll(/#library-page \.lib-family-actions\s*\{([^}]*)\}/g)];
+const lastWrapIdx = libActionsRules.reduce((idx, m, i) => (/flex-wrap:\s*wrap\s*;/.test(m[1]) ? i : idx), -1);
+const lastNowrapIdx = libActionsRules.reduce((idx, m, i) => (/flex-wrap:\s*nowrap\s*;/.test(m[1]) ? i : idx), -1);
+assert(lastWrapIdx > lastNowrapIdx,
+  '#library-page .lib-family-actions must enforce flex-wrap: wrap after any legacy nowrap rule so compact cards never clip 7 action buttons');
+assert(propertySource.includes('Math.max(96'),
+  'applyLibraryThumbScale must allow --lib-card-min down to 96px at 75% zoom scale');
+
+// C) Color Picker Nova/Anterior split swatch maintains a crisp divider.
+const cpNewRule = /\.cp-compare-new\s*\{([^}]*)\}/.exec(css);
+assert(cpNewRule && /border-bottom:\s*1px\s+solid/.test(cpNewRule[1]),
+  '.cp-compare-new must draw a crisp dividing hairline above .cp-compare-old');
+
+// D) Residual static subtile chrome labels stay migrated to Peça/peças.
+const htmlSource = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+assert(/id="freezeCountLabel">\s*0 peças\s*</.test(htmlSource), '#freezeCountLabel static text must read "0 peças"');
+assert(!/>\s*\+ Subtile\s*</.test(htmlSource), '#btnSwatchesManageTiles hidden label must not say "+ Subtile"');
+assert(/id="libMgrCounterBadge"[^>]*>[^<]*peças</.test(htmlSource), '#libMgrCounterBadge static text must use "peças"');
+
+// E) Review guards: unbreakable Biblioteca names wrap cleanly, coarse pointer keeps >=32px & respects slider scale,
+//    single-column color swatches remain >=24px, tooltip promotes above open <dialog>, and tool flyout suppresses only once.
+const libNameRules = [...css.matchAll(/#library-page \.lib-family-name\s*\{([^}]*)\}/g)];
+assert(libNameRules.some(m => /overflow-wrap:\s*anywhere/.test(m[1])),
+  '#library-page .lib-family-name must wrap unbreakable tokens with overflow-wrap: anywhere');
+assert(/@media \(pointer: coarse\)[\s\S]*?#library-page \.lib-family-list\s*\{[^}]*max\(260px,\s*var\(--lib-card-min,\s*132px\)\)/.test(css),
+  '@media (pointer: coarse) must enforce a 260px floor without clamping larger slider scales');
+assert(/body\.toolbar-single-column #left-toolbar \.sidebar-color-chip[\s\S]*?width:\s*24px;\s*min-width:\s*24px;\s*height:\s*24px;\s*min-height:\s*24px;/s.test(css),
+  'Single-column #left-toolbar color chips must stay >= 24x24px');
+
+const flyoutSource = fs.readFileSync(require.resolve('../core/ui_tool_flyouts.js'), 'utf8');
+assert(flyoutSource.includes('armSuppressNextClick') && flyoutSource.includes('clearSuppressNextClick'),
+  'ui_tool_flyouts.js must reset suppressNextClick on pointer release/close so aborted gestures do not swallow later clicks');
+assert(!/body\.right-dock-collapsed\s+\.dock-toggle-icon\s*\{\s*transform:\s*rotate\(180deg\)/.test(css),
+  'Collapsed dock toggle already swaps right->left icon in sketch.js; CSS must not double-flip it 180deg');
+
+let appendedToDialog = false;
+let returnedToBody = false;
+const fakeDialog = {
+  contains: (node) => node === focusTrigger,
+  appendChild: () => { appendedToDialog = true; }
+};
+const fakeBody = {
+  appendChild: () => { returnedToBody = true; }
+};
+const modalTipCtx = vm.createContext({
+  window: { innerWidth: 1440, innerHeight: 900 },
+  document: { querySelector: (sel) => (sel === 'dialog[open]' ? fakeDialog : null), body: fakeBody },
+  tooltipEl: { style: {}, parentElement: fakeBody, classList: { add() {}, remove() {} }, getBoundingClientRect: () => ({ width: 120, height: 32 }) },
+  tooltipTrigger: null,
+  tooltipDescription: null,
+  isPopoverOpen: false
+});
+for (const name of ['showTooltip', 'hideTooltip']) {
+  const start = source.indexOf(`  function ${name}(`);
+  vm.runInContext(source.slice(start, source.indexOf('\n  }', start) + 4), modalTipCtx);
+}
+modalTipCtx.showTooltip('Restaurar cor anterior', focusTrigger);
+assert.equal(appendedToDialog, true, '#uiTooltip must move inside open <dialog> so it renders above the modal backdrop');
+modalTipCtx.tooltipEl.parentElement = fakeDialog;
+modalTipCtx.hideTooltip();
+assert.equal(returnedToBody, true, '#uiTooltip must return to document.body when hidden');
+
+// F) V3 Polish round guards: minus-before-plus steppers, single-row Peças top bar, borderless menu kbd.
+const fieldsSource = fs.readFileSync(require.resolve('../core/ui_fields.js'), 'utf8');
+assert(/\[\[-1,\s*'minus',\s*'Diminuir'\],\s*\[1,\s*'plus',\s*'Aumentar'\]\]/.test(fieldsSource),
+  'core/ui_fields.js enhanceProperties must place minus before plus');
+for (const fieldId of ['topBrushRows', 'edgeVariabilityInput']) {
+  const start = htmlSource.indexOf(`id="${fieldId}"`);
+  const snippet = htmlSource.slice(start, htmlSource.indexOf('</label>', start));
+  const minusIdx = snippet.indexOf('data-icon-slot="minus"');
+  const plusIdx = snippet.indexOf('data-icon-slot="plus"');
+  assert(minusIdx > -1 && plusIdx > -1 && minusIdx < plusIdx,
+    `#${fieldId} stepper must place minus before plus`);
+}
+assert(/body\[data-studio-mode="tiles"\]\s*#top-control-bar\s*\{[^}]*flex-wrap:\s*nowrap\s*;/.test(css),
+  'Peças #top-control-bar must stay single-row (flex-wrap: nowrap)');
+assert(/\.menu-command kbd\s*\{[^}]*border:\s*0\s*;[^}]*background:\s*transparent\s*;/.test(css),
+  'Menu shortcut hints (.menu-command kbd) must render borderless without empty padding box');
+
+// G) Regression guards for 2560x1080 ultrawide + Gecko/Chromium UI fixes:
+// - Workspace tabs (.studio-views) never occluded by stretching .app-menubar
+// - Top-left tool icon centered with inline-flex
+// - Top control bar and brush D4 actions strictly single-row (flex-wrap: nowrap)
+// - Symmetry icons have transparent inner background (no double backgrounds)
+// - Peças inspector omits unnecessary Bases block
+// - Biblioteca toolbar avoids fragile display: contents layout
+assert(/\.studio-heading \.app-menubar\s*\{[^}]*flex:\s*0\s+1\s+auto\s*;/.test(css),
+  '.studio-heading .app-menubar must use flex: 0 1 auto so it never stretches over centered .studio-views tabs');
+assert(/#top-control-bar #topToolContext \.top-tool-icon\s*\{[^}]*display:\s*inline-flex\s*;[^}]*align-items:\s*center\s*;[^}]*justify-content:\s*center\s*;/.test(css),
+  '#topToolContext .top-tool-icon must center its SVG with inline-flex');
+assert(/#top-control-bar #topBrushBuilder :is\(\.d4-mini-grid, \.supertile-builder-actions\)\s*\{[^}]*flex-wrap:\s*nowrap\s*;/.test(css),
+  'Brush/Stamp D4 action groups in #top-control-bar must stay single-row (flex-wrap: nowrap)');
+assert(/#panelSymmetryGroup :is\(\.sym-card-icon, \.block-sym-pill-icon, \.edit-scope-icon\)[\s\S]*?background:\s*transparent\s*;/.test(css),
+  'Symmetry and scope icon wrappers must have transparent background (no double backgrounds)');
+assert(!propertySource.includes('vec-presets-section'),
+  'Peças inspector must not render the removed Bases (vec-presets-section) block');
+assert(!/#library-page \.lib-mgr-filter-row\s*\{\s*display:\s*contents\s*;/.test(css),
+  'Biblioteca .lib-mgr-filter-row must use explicit flexbox instead of fragile display: contents');
+assert(!/#library-page \.lib-family-row:is\(:hover,\s*:focus-within\)\s*\.lib-family-actions/.test(css),
+  'Biblioteca card actions must not stay stuck open on plain mouse-click :focus-within');
+assert(/#library-page \.lib-family-name-line\s*\{[^}]*justify-content:\s*center\s*;/.test(css),
+  'Biblioteca card title row must center-align consistently with card metadata');
+assert(/#panel-edit-scope #canvasCenterSymControl > button:disabled\s*\{[^}]*opacity:\s*0\.36\s*;/.test(css),
+  'Disabled Center symmetry buttons in Escopo must appear dimmed rather than active blue');
+assert(/#top-control-bar :is\(#brushSizeControl, \.top-size-row\) \.brush-size-badge\s*\{[^}]*flex-direction:\s*row\s*;/.test(css),
+  'Top control bar size badges (Girar/Preservar) must stay single-row');
+const sketchSource = fs.readFileSync(require.resolve('../sketch.js'), 'utf8');
+assert(sketchSource.includes("const selCmd = mosaicSelectionShape === 'brush' ? 'selectBrush' : 'selectRect';"),
+  'syncContextPanel must show active selection tool name/icon instead of Carimbo when selecting');
+assert(/#top-control-bar #ctxInspect\s*\{[^}]*flex-wrap:\s*nowrap\s*;/.test(css),
+  '#top-control-bar #ctxInspect must keep Prancheta and Grade single-row (flex-wrap: nowrap)');
+assert(sketchSource.includes("const showInspectDoc = !inTilesMode && activeTool === 'inspect';"),
+  'syncEditWorkspaceUI must show #ctxInspect only when inspect is active in mosaic mode');
+
+console.log('✓ Left toolbar row pairing, single-row library actions, split color swatch divider, modal tooltip layering, flyout reset and V3 polish guards verified.');

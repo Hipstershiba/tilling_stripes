@@ -91,5 +91,80 @@ assert.equal(documentStub.activeElement,nodes['menu-file'],'Menus with no enable
 documentEvents.keydown(event('Escape',nodes['menu-file']));
 assert.equal(nodes['menu-file'].getAttribute('aria-expanded'),'false');
 assert.equal(documentStub.activeElement,nodes['menu-file']);
+// Invisible mode-hidden lastEditorFocus must fall back to visible studio view button.
+const hiddenBtn = new Element('btnHiddenMode', 'BUTTON');
+hiddenBtn.getClientRects = () => [];
+const mosaicViewBtn = new Element('mosaicViewBtn', 'BUTTON');
+mosaicViewBtn.dataset = { studioView: 'mosaic' };
+documentStub.querySelector = sel => sel.includes('data-studio-view="mosaic"') ? mosaicViewBtn : null;
+documentStub.activeElement = hiddenBtn;
+navigation.openLibrary();
+navigation.closeLibrary();
+assert.equal(documentStub.activeElement, mosaicViewBtn, 'closeLibrary must avoid display:none focus targets');
+// Clicking "Ajuda e atalhos" must stop bubbling (preventing immediate document outside-click dismissal) and open shortcuts help.
+const helpCalls = [];
+windowStub.InfoUI = { showPopover(topic, trigger) { helpCalls.push({ topic, trigger }); } };
+const helpCmd = new Element('menuHelpCmd', 'BUTTON');
+helpCmd.dataset = { menuAction: 'help' };
+helpCmd.closest = sel => (sel === '.menu-command' ? helpCmd : null);
+let helpClickStopped = false;
+nodes['app-menubar'].handlers.click({ target: helpCmd, stopPropagation() { helpClickStopped = true; } });
+assert.equal(helpClickStopped, true, 'Menu command clicks must stopPropagation so popovers opened by menus are not dismissed on the same click');
+assert.deepStrictEqual(helpCalls, [{ topic: 'shortcuts', trigger: null }], 'Ajuda e atalhos must open the centered shortcuts popover directly');
+// Pressing Escape while #infoPopover is open inside Biblioteca must NOT close Biblioteca.
+navigation.openLibrary();
+documentStub.querySelector = sel => sel.includes('#infoPopover:not(.hidden)') ? { id: 'infoPopover' } : null;
+const escWithHelp = event('Escape', nodes.libraryPageTitle);
+documentEvents.keydown(escWithHelp);
+assert.equal(navigation.isLibraryOpen(), true, 'Escape while #infoPopover is open must leave Biblioteca open so InfoUI closes the popover first');
+assert.equal(Boolean(escWithHelp.stopped), false, 'Escape while #infoPopover is open must propagate to InfoUI');
+documentStub.querySelector = () => null;
+navigation.closeLibrary();
+
+// Opening Biblioteca on file:// or when History API throws SecurityError must still sync [data-studio-view] tabs & inspector.
+const viewBtns = ['mosaic', 'tiles', 'library'].map(v => {
+  const b = new Element(`view-${v}`, 'BUTTON');
+  b.dataset = { studioView: v };
+  if (v === 'mosaic') b.setAttribute('aria-current', 'page');
+  return b;
+});
+const fileNodes = Object.fromEntries(ids.map(id => [id, new Element(id)]));
+fileNodes['library-page'].hidden = true;
+fileNodes['library-page'].classList.add('hidden');
+const fileBody = new Element('body');
+fileBody.dataset = { studioMode: 'tiles' };
+const fileDoc = {
+  readyState: 'complete',
+  body: fileBody,
+  activeElement: new Element('tileEditor', 'BUTTON'),
+  getElementById: id => fileNodes[id] || null,
+  querySelector: () => null,
+  querySelectorAll: sel => (sel === '[data-studio-view]' ? viewBtns : sel === '.app-menu-trigger' ? [fileNodes['menu-file']] : []),
+  addEventListener: () => {}
+};
+const fileWin = {
+  location: { protocol: 'file:', pathname: '/D:/app/index.html', search: '', hash: '' },
+  history: {
+    pushState() { throw new Error('SecurityError'); },
+    replaceState() { throw new Error('SecurityError'); }
+  },
+  addEventListener: () => {},
+  TileRegistry: { getFamilyById: id => (id === 'family-A' ? { name: 'Família A', builtIn: true } : null) },
+  SubtileStudioUI: { state: { selectedFamilyId: 'family-A' }, prepareNavigation() {}, refresh() {} }
+};
+const fileCtx = { window: fileWin, document: fileDoc, module: { exports: {} } };
+vm.runInNewContext(fs.readFileSync(require.resolve('../core/workspace_navigation.js'), 'utf8'), fileCtx);
+const fileNav = fileCtx.module.exports;
+assert.equal(fileNav.openLibrary(), true);
+assert.equal(viewBtns.find(b => b.dataset.studioView === 'library').getAttribute('aria-current'), 'page',
+  'Biblioteca tab must have aria-current="page" even on file:// where pushState is blocked');
+assert.equal(viewBtns.find(b => b.dataset.studioView === 'tiles').getAttribute('aria-current'), null,
+  'Peças tab must clear aria-current="page" when opening Biblioteca on file://');
+assert.equal(fileNodes.librarySelectionName.textContent, 'Família A');
+fileNav.closeLibrary();
+assert.equal(viewBtns.find(b => b.dataset.studioView === 'tiles').getAttribute('aria-current'), 'page',
+  'Closing Biblioteca on file:// must restore aria-current="page" to Peças');
+
 console.log('✓ Library page preserves editor state, browser navigation, focus and input Escape behavior.');
 console.log('✓ Menu keyboard focus remains visible when every command is disabled.');
+console.log('✓ Ajuda e atalhos menu command stops propagation, opens shortcuts help, and Escape keeps Biblioteca open.');

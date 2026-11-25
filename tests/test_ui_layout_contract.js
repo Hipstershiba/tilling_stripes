@@ -182,7 +182,7 @@ for (const id of ['canvasW', 'canvasH', 'gridRows', 'gridCols', 'gridMargin']) {
 }
 console.log('✓ Document controls live in #panel-document, inside the rail flyout.');
 
-const toolContextIds = ['topToolContext', 'rotateToolOptionsWrap', 'freezeToolOptionsWrap'];
+const toolContextIds = ['topToolContext', 'ctxInspect', 'ctxPaint', 'rotateToolOptionsWrap', 'freezeToolOptionsWrap'];
 for (const id of toolContextIds) {
   if (!topBarBounds.content.includes(`id="${id}"`)) {
     throw new Error(`Contract violation: #${id} must be inside #top-control-bar (contextual tool options).`);
@@ -405,3 +405,42 @@ if (!/#dock-history\s+\.sidebar-history-list\s*\{[^}]*right:\s*calc\(100%\s*\+\s
   throw new Error('Contract violation: the history flyout must open to the left of the utility rail (right: calc(100% + 10px)).');
 }
 console.log('✓ Both modes share toolbar scrolling; the history flyout keeps its own scroll.');
+
+// 11. V3 Padrão Adobe Puro contracts:
+// - #toolEraser visible in #left-toolbar
+// - #ctxPaint inside #top-control-bar
+// - #dock-generator at top of #right-dock and #dock-export at footer of #right-dock
+// - #tileQuickStrip inside #workspace-viewport before #status-bar
+// - Adobe Bridge Library sidebar, 2x2 preview, import SVG and mosaic toggle present
+if (!leftToolbarBounds.content.includes('id="toolEraser"')) {
+  throw new Error('Contract violation: #toolEraser must be directly visible in #left-toolbar.');
+}
+if (!topBarBounds.content.includes('id="ctxPaint"')) {
+  throw new Error('Contract violation: #ctxPaint must live inside contextual #top-control-bar.');
+}
+if (railBounds.content.includes('id="railFlyoutBrush"') || railBounds.content.includes('id="railToggleBrush"')) {
+  throw new Error('Contract violation: Brush options belong in #top-control-bar, not in #utility-rail.');
+}
+const rightGenIdx = rightDockBounds.content.indexOf('id="dock-generator"');
+const rightExportIdx = rightDockBounds.content.indexOf('id="dock-export"');
+if (!(rightGenIdx > dockHeaderIdx && rightGenIdx < dockPaneIdx)) {
+  throw new Error('Contract violation: #dock-generator must live at top of #right-dock before #dock-workspace-generate.');
+}
+if (!(rightExportIdx > dockPaneIdx)) {
+  throw new Error('Contract violation: #dock-export must live at footer of #right-dock after stacked panes.');
+}
+if (!(viewport.content.includes('id="tileQuickStrip"') && html.indexOf('id="tileQuickStrip"') < status.startIndex)) {
+  throw new Error('Contract violation: #tileQuickStrip must live inside #workspace-viewport before #status-bar.');
+}
+if (!html.includes('core/ui_tool_flyouts.js')) {
+  throw new Error('Contract violation: index.html must load core/ui_tool_flyouts.js.');
+}
+for (const bridgeId of ['libGroupsSidebar', 'libraryD4PreviewCanvas', 'libraryActiveMosaicToggle', 'btnLibraryImportSvg', 'libThumbScaleSlider']) {
+  if (!html.includes(`id="${bridgeId}"`)) {
+    throw new Error(`Contract violation: Missing #${bridgeId} in Adobe Bridge Library.`);
+  }
+}
+if (!html.includes('class="library-preview-pair"')) {
+  throw new Error('Contract violation: .library-preview-pair must keep 1x1 and 2x2 D4 previews compact in Biblioteca.');
+}
+console.log('✓ V3 Padrão Adobe Puro: tool slots, top #ctxPaint, dock gen/export, quick strip & Bridge library verified.');

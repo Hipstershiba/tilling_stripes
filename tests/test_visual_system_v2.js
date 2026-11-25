@@ -35,15 +35,31 @@ assert(modeTag && /class="[^"]*studio-mode-btn/.test(modeTag[0]),
   '#btnStudioTilesMode must use the studio-mode-btn surface');
 console.log('✓ Environment switch sits at the top of the left bar, before the tools.');
 
-// 3. Escala e geografia declaradas em tokens.
+// 3. Escala, tokens Adobe Spectrum Darkest e folha CSS única (V3).
+assert.equal(token('bg-pasteboard'), '#141414');
+assert.equal(token('bg-panel'), '#1e1e1e');
+assert.equal(token('bg-panel-header'), '#262626');
+assert.equal(token('bg-control'), '#2e2e2e');
+assert.equal(token('accent-blue'), '#2680eb');
 assert.equal(token('font-section'), '11px');
 assert.equal(token('status-bar-h'), '32px');
-assert.equal(token('top-bar-h'), '48px');
-assert.equal(token('left-tool-w'), '120px');
-assert.equal(token('right-dock-w'), '304px');
-const card = /--radius-card:\s*8px/.test(css);
-assert(card, '--radius-card must define the grouped surface radius');
-console.log('✓ Type/surface/geography tokens keep the V2 scale.');
+assert.equal(token('top-bar-h'), '44px');
+assert.equal(token('left-tool-w'), '88px');
+assert.equal(token('right-dock-w'), '320px');
+const card = /--radius-card:\s*4px/.test(css);
+assert(card, '--radius-card must define the crisp 4px Adobe Spectrum surface radius');
+assert(!/ui_(?:workspace|pieces|library|compact_workspace|toolbar)_refinement\.css/.test(html),
+  'index.html must load only the single consolidated style.css');
+for (const legacyCss of [
+  'core/ui_workspace_refinement.css',
+  'core/ui_pieces_refinement.css',
+  'core/ui_library_refinement.css',
+  'core/ui_compact_workspace.css',
+  'core/ui_toolbar_refinement.css'
+]) {
+  assert(!fs.existsSync(path.join(root, legacyCss)), `${legacyCss} must stay removed after CSS consolidation`);
+}
+console.log('✓ Adobe Spectrum Darkest tokens, V3 scale and single style.css contract verified.');
 
 // 4. O rodapé nunca esconde o estado de salvamento; só o nome do Spout sai de cena.
 const v2Layer = css.slice(css.indexOf('V2 — REFORMA VISUAL'));

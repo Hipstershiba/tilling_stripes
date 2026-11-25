@@ -402,7 +402,7 @@ assert.ok(Math.abs(SubtileStudioUI.state.hoverNorm.nx) < 1e-6);
 assert.ok(Math.abs(SubtileStudioUI.state.hoverNorm.ny) < 1e-6);
 
 const statusTexts = SubtileStudioUI.getStatusBarTexts(mockStudioState);
-assert.ok(statusTexts.artboard.includes('Subtile'));
+assert.ok(statusTexts.artboard.includes('Peça'));
 assert.ok(statusTexts.hover.includes('+0.000'));
 console.log('✓ D4 preview modes, headless renderViewport, and normalized hover inspector verified.');
 
