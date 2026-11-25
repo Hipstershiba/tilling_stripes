@@ -21,7 +21,8 @@ _local/*
 !_local/README.md
 
 # Headless browser profiles, test artifacts and execution traces
-.tmp-edge*
+.tmp-*
+.cache/
 test-results/
 playwright-report/
 blob-report/
@@ -92,8 +93,12 @@ node_modules/
 
 # Generated visual evidence, recordings and audit execution artifacts
 *.png
+!docs/design/referencias/*.png
+*.webp
+*.zip
 *.mp4
 *.mov
 *.webm
+analysis/ux_review_*/
 /docs/ux/evidencias/
 /docs/relatorios/assets/
