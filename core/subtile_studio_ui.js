@@ -307,7 +307,9 @@
     inspectorPanel: 'properties',
     libraryGroupFilter: '',
     searchQuery: '',
-    filterMode: 'all', // 'all' | 'custom' | 'builtin'
+    filterMode: 'all', // 'all' | 'custom' | 'builtin' | 'mosaic'
+    thumbScale: 100,
+    stripCollapsed: false,
     collapsedGroups: new Set(),
     editingGroupId: null,
     editingFamilyId: null,
@@ -403,7 +405,7 @@
     if (activeMode === 'tiles') {
       tilesDock?.classList.remove('hidden');
       genDock?.classList.add('hidden');
-      if (ctxTitle) ctxTitle.textContent = 'Editar peças';
+      if (ctxTitle) ctxTitle.textContent = 'Propriedades';
     } else {
       tilesDock?.classList.add('hidden');
       if (hostCtx && typeof hostCtx.syncEditWorkspaceUI === 'function') {
@@ -443,7 +445,21 @@
     }
 
     syncModeDOM();
+    if (typeof document !== 'undefined') {
+      document.getElementById('editorToast')?.classList.add('hidden');
+    }
     refresh();
+    if (typeof document !== 'undefined' && typeof hostCtx.fitArtboardToWindow === 'function') {
+      const pasteboard = document.getElementById('artboard-pasteboard');
+      const zoomScale = (hostCtx.studioState.zoomPercent || 100) / 100;
+      const overflowsPasteboard = pasteboard && pasteboard.clientWidth > 0 && pasteboard.clientHeight > 0 && (
+        (hostCtx.studioState.width || 800) * zoomScale > pasteboard.clientWidth - 24 ||
+        (hostCtx.studioState.height || 800) * zoomScale > pasteboard.clientHeight - 24
+      );
+      if (hostCtx.studioState.zoomMode === 'fit' || overflowsPasteboard) {
+        hostCtx.fitArtboardToWindow();
+      }
+    }
     requestHostRedraw();
   }
 
@@ -463,9 +479,14 @@
       const { reg } = resolveDeps();
       const tName = (reg && reg.TILE_NAMES[tid]) || `Tile #${tid}`;
       notifyToast(`Pincel ativo: #${tid} • ${tName}`);
+    } else if (typeof document !== 'undefined') {
+      document.getElementById('editorToast')?.classList.add('hidden');
     }
 
     syncModeDOM();
+    if (typeof hostCtx.fitArtboardToWindow === 'function' && hostCtx.studioState.zoomMode === 'fit') {
+      hostCtx.fitArtboardToWindow();
+    }
     requestHostRedraw();
   }
 
@@ -484,6 +505,29 @@
     uiState.selectedFamilyId = familyId;
     uiState.selectedVariantIndex = variantIndex;
     ensureValidSelection();
+    if (typeof document !== 'undefined' && document.body?.classList.contains('library-page-open')) {
+      const rows = Array.from(document.querySelectorAll('#libMgrTreeContainer .lib-family-row'));
+      const matched = rows.some((row) => row.dataset.familyId === uiState.selectedFamilyId);
+      if (matched) {
+        rows.forEach((row) => {
+          const isSel = row.dataset.familyId === uiState.selectedFamilyId;
+          row.classList.toggle('active', isSel);
+          row.setAttribute('aria-pressed', String(isSel));
+        });
+        syncNavigationState();
+        renderTopBarControls();
+        renderLeftPaneState();
+        renderShapePropsPanel();
+        renderLayersPanel();
+        renderD4LivePanel();
+        renderQuickStrip();
+        renderLibraryInspectorPreview();
+        window.WorkspaceNavigation?.refresh?.();
+        hostCtx?.updateStatusBar?.();
+        requestHostRedraw();
+        return;
+      }
+    }
     refresh();
     requestHostRedraw();
   }
@@ -759,7 +803,7 @@
     if (summaryEl) {
       summaryEl.innerHTML =
         `Arquivo: <strong>${escapeHtml(fileName || 'biblioteca.json')}</strong><br>` +
-        `Subtiles customizados detectados: <strong>${inspection.customFamilyCount}</strong> • ` +
+        `Peças autorais detectadas: <strong>${inspection.customFamilyCount}</strong> • ` +
         `Conjuntos autorais: <strong>${inspection.customGroupCount}</strong>` +
         (inspection.builtinFamilyCount ? `<br>${inspection.builtinFamilyCount} referências a peças padrão serão ignoradas; elas já pertencem ao aplicativo.` : '');
     }
@@ -803,8 +847,8 @@
       requestHostRedraw();
       notifyToast(
         mode === 'replace'
-          ? `Biblioteca substituída (${customFams.length} subtiles customizados).`
-          : `Biblioteca mesclada com sucesso (${pending.inspection.customFamilyCount} subtiles lidos).`
+          ? `Biblioteca substituída (${customFams.length} peças autorais).`
+          : `Biblioteca mesclada com sucesso (${pending.inspection.customFamilyCount} peças lidas).`
       );
     } catch (err) {
       notifyToast(`Falha ao importar JSON: ${err.message}`, 'error');
@@ -865,7 +909,7 @@
     });
 
     if (!svgStr) {
-      notifyToast('Não foi possível gerar o SVG deste subtile.', 'error');
+      notifyToast('Não foi possível gerar o SVG desta peça.', 'error');
       return '';
     }
 
@@ -926,7 +970,7 @@
       }
       refresh();
       requestHostRedraw();
-      notifyToast(`Novo subtile "${created.family.name}" criado a partir do SVG (${parsed.shapes.length} formas).`);
+      notifyToast(`Nova peça "${created.family.name}" criada a partir do SVG (${parsed.shapes.length} formas).`);
       return {
         ok: true,
         createdNewFamily: true,
@@ -1018,7 +1062,7 @@
       (curFam && !curFam.builtIn ? curFam.groupId : null);
 
     const res = store.createFamily({
-      name: 'Novo Subtile',
+      name: 'Nova Peça',
       groupId: targetGrp || undefined
     });
 
@@ -1044,7 +1088,7 @@
       nameInput.focus();
       nameInput.select();
     }
-    notifyToast(`Subtile "${res.family.name}" criado (#${res.meta.tileIds[0]}).`);
+    notifyToast(`Peça "${res.family.name}" criada (#${res.meta.tileIds[0]}).`);
   }
 
   function handleDuplicateFamily(sourceFamilyId) {
@@ -1059,7 +1103,7 @@
     // Special case: duplicating empty-tile gives a clean editable starter shape
     const overrides = src.isCanonicalEmpty
       ? {
-          name: 'Subtile Customizado',
+          name: 'Peça Autoral',
           shapes: [
             { id: 's1', type: 'rect', name: 'Bloco Central', x: -1 / 6, y: -1 / 6, w: 1 / 3, h: 1 / 3, fill: true, stroke: false }
           ]
@@ -1138,9 +1182,9 @@
     const customGroups = store.getGroups().filter((g) => !g.builtIn);
 
     const desc = customFams.length > 0 || customGroups.length > 0
-      ? `Isso removerá <strong>${customFams.length} famílias customizadas</strong> e <strong>${customGroups.length} grupos customizados</strong>, ` +
-        `restaurando a ordem original dos 31 mestres (85 subtiles). Células customizadas no mosaico passarão para o <strong>Tile Vazio (#84)</strong>.`
-      : 'Restaurar a ordem padrão dos 6 grupos e 31 famílias originais?';
+      ? `Isso removerá <strong>${customFams.length} famílias autorais</strong> e <strong>${customGroups.length} conjuntos autorais</strong>, ` +
+        `restaurando a ordem original dos 31 mestres (85 peças). Células autorais no mosaico passarão para a <strong>Peça Vazia (#84)</strong>.`
+      : 'Restaurar a ordem padrão dos 6 conjuntos e 31 famílias originais?';
 
     openConfirmModal({
       title: 'Restaurar Biblioteca Padrão?',
@@ -1155,7 +1199,7 @@
         uiState.collapsedGroups.clear();
         refresh();
         requestHostRedraw();
-        notifyToast('Biblioteca restaurada para os 31 mestres padrão (85 subtiles).');
+        notifyToast('Biblioteca restaurada para os 31 mestres padrão (85 peças).');
       }
     });
   }
@@ -1325,8 +1369,471 @@
       ['mandala', 'Centro', 'Centro da Mandala D4', centerOk]
     ].map(([icon, name, fullName, compatible]) => {
       const label = `${fullName}: ${compatible ? 'compatível' : 'assimétrica'}`;
-      return `<span class="d4-compat-pill ${compatible ? 'ok' : 'neutral'}" title="${label}" aria-label="${label}">${uiFormat.icon(icon, 14)}<span class="compat-name">${name}</span><span class="compat-state" aria-hidden="true">${compatible ? '✓' : '–'}</span></span>`;
+      return `<span class="d4-compat-pill ${compatible ? 'ok' : 'neutral'}" title="${label}" aria-label="${label}">${uiFormat.icon(icon, 14)}<span class="compat-name">${name}</span><span class="compat-state" aria-hidden="true">${uiFormat.icon(compatible ? 'check' : 'dash', 12)}</span></span>`;
     }).join('');
+  }
+
+  function isFamilyActiveInMosaic(fam) {
+    const allowed = hostCtx?.studioState?.allowedTiles;
+    if (!allowed || !fam || !Array.isArray(fam.tileIds)) return true;
+    return fam.tileIds.some((id) => allowed.has(id));
+  }
+
+  function isGroupActiveInMosaic(grp) {
+    if (!grp || !Array.isArray(grp.families)) return false;
+    return grp.families.some((fam) => isFamilyActiveInMosaic(fam));
+  }
+
+  function syncAllowedTilesToHost() {
+    if (!hostCtx) return;
+    if (typeof hostCtx.renderSwatchesPanel === 'function') hostCtx.renderSwatchesPanel();
+    if (typeof hostCtx.renderEditBrushPalette === 'function') hostCtx.renderEditBrushPalette();
+    if (typeof hostCtx.saveStudioState === 'function') hostCtx.saveStudioState();
+    renderLibraryGroupsRail();
+    renderLibraryManagerTree();
+    renderLibraryInspectorPreview();
+  }
+
+  function toggleFamilyInMosaic(fam, forceState) {
+    const allowed = hostCtx?.studioState?.allowedTiles;
+    if (!allowed || !fam || !Array.isArray(fam.tileIds)) return;
+    const nextOn = typeof forceState === 'boolean' ? forceState : !isFamilyActiveInMosaic(fam);
+    fam.tileIds.forEach((id) => {
+      if (nextOn) allowed.add(id);
+      else allowed.delete(id);
+    });
+    syncAllowedTilesToHost();
+  }
+
+  function toggleGroupInMosaic(grp, forceState) {
+    const allowed = hostCtx?.studioState?.allowedTiles;
+    if (!allowed || !grp || !Array.isArray(grp.families)) return;
+    const nextOn = typeof forceState === 'boolean' ? forceState : !isGroupActiveInMosaic(grp);
+    grp.families.forEach((fam) => {
+      (fam.tileIds || []).forEach((id) => {
+        if (nextOn) allowed.add(id);
+        else allowed.delete(id);
+      });
+    });
+    syncAllowedTilesToHost();
+  }
+
+  function renderQuickStrip() {
+    if (typeof document === 'undefined') return;
+    const host = document.getElementById('tileQuickStrip');
+    if (!host) return;
+    const { reg, store } = resolveDeps();
+    const fam = ensureValidSelection();
+    if (!fam || !reg) {
+      host.replaceChildren();
+      return;
+    }
+
+    host.classList.toggle('is-collapsed', Boolean(uiState.stripCollapsed));
+    const grouped = reg.getOrderedGroupedFamilies();
+    const activeGroup = grouped.find((g) => g.id === fam.groupId) || grouped[0];
+    const groupFamilies = activeGroup ? activeGroup.families : [fam];
+    const thumbs = hostCtx && hostCtx.studioState ? hostCtx.studioState.thumbnailCache : null;
+
+    host.replaceChildren();
+
+    const controls = document.createElement('div');
+    controls.className = 'tile-strip-controls';
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'mini-btn tile-strip-btn';
+    collapseBtn.innerHTML = uiFormat.icon(uiState.stripCollapsed ? 'chevronUp' : 'chevronDown', 14);
+    collapseBtn.title = uiState.stripCollapsed ? 'Expandir faixa de peças' : 'Recolher faixa de peças';
+    collapseBtn.setAttribute('aria-label', collapseBtn.title);
+    collapseBtn.setAttribute('aria-expanded', String(!uiState.stripCollapsed));
+    collapseBtn.addEventListener('click', () => {
+      uiState.stripCollapsed = !uiState.stripCollapsed;
+      renderQuickStrip();
+    });
+    controls.appendChild(collapseBtn);
+
+    if (!fam.builtIn && !fam.protected && store) {
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'tile-strip-name-input';
+      nameInput.value = fam.name;
+      nameInput.maxLength = 48;
+      nameInput.setAttribute('aria-label', 'Renomear peça atual');
+      nameInput.title = 'Renomear peça';
+      nameInput.addEventListener('change', () => {
+        const next = nameInput.value.trim();
+        if (next && next !== fam.name) {
+          store.updateFamily(fam.id, { name: next });
+          refresh();
+        } else {
+          nameInput.value = fam.name;
+        }
+      });
+      nameInput.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') nameInput.blur();
+        else if (e.key === 'Escape') { nameInput.value = fam.name; nameInput.blur(); }
+      });
+      controls.appendChild(nameInput);
+    } else {
+      const namePill = document.createElement('span');
+      namePill.className = 'tile-strip-name-pill';
+      namePill.textContent = fam.name;
+      controls.appendChild(namePill);
+    }
+
+    const newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.id = 'btnStripNewPiece';
+    newBtn.className = 'mini-btn tile-strip-btn';
+    newBtn.innerHTML = uiFormat.icon('plus', 14);
+    newBtn.title = 'Nova peça neste conjunto';
+    newBtn.setAttribute('aria-label', 'Nova peça');
+    newBtn.addEventListener('click', () => {
+      const targetGrp = (fam.groupId && fam.groupId !== 'grp-void') ? fam.groupId : 'grp-custom';
+      handleCreateFamily(targetGrp);
+    });
+    controls.appendChild(newBtn);
+
+    const dupBtn = document.createElement('button');
+    dupBtn.type = 'button';
+    dupBtn.id = 'btnStripDupPiece';
+    dupBtn.className = 'mini-btn tile-strip-btn';
+    dupBtn.innerHTML = uiFormat.icon('copy', 14);
+    dupBtn.title = 'Duplicar peça atual';
+    dupBtn.setAttribute('aria-label', 'Duplicar peça atual');
+    dupBtn.addEventListener('click', () => handleDuplicateFamily(fam.id));
+    controls.appendChild(dupBtn);
+
+    host.appendChild(controls);
+
+    if (!uiState.stripCollapsed) {
+      const track = document.createElement('div');
+      track.className = 'tile-strip-track';
+      track.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          track.scrollLeft += e.deltaY;
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      groupFamilies.forEach((item) => {
+        const active = item.id === fam.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tile-strip-item' + (active ? ' active' : '');
+        btn.dataset.familyId = item.id;
+        btn.setAttribute('aria-pressed', String(active));
+        btn.title = `${item.name} (#${item.tileIds[0]})`;
+
+        const imgSrc = thumbs && thumbs.get(item.tileIds[0]) ? thumbs.get(item.tileIds[0]) : '';
+        if (imgSrc) {
+          const img = document.createElement('img');
+          img.src = imgSrc;
+          img.alt = '';
+          btn.appendChild(img);
+        }
+        const badge = document.createElement('span');
+        badge.className = 'tile-strip-id';
+        badge.textContent = `#${item.tileIds[0]}`;
+        btn.appendChild(badge);
+        btn.addEventListener('click', () => selectFamily(item.id, 0));
+        track.appendChild(btn);
+      });
+      host.appendChild(track);
+    }
+  }
+
+  function renderLibraryGroupsRail() {
+    if (typeof document === 'undefined') return;
+    const host = document.getElementById('libGroupsSidebar');
+    const { reg } = resolveDeps();
+    if (!host || !reg) return;
+
+    const grouped = reg.getOrderedGroupedFamilies();
+    host.replaceChildren();
+
+    const heading = document.createElement('div');
+    heading.className = 'lib-groups-rail-head';
+    const headingTitle = document.createElement('span');
+    headingTitle.textContent = 'Conjuntos';
+    const addGroupBtn = document.createElement('button');
+    addGroupBtn.type = 'button';
+    addGroupBtn.className = 'lib-mini-icon-btn lib-rail-add-group-btn';
+    addGroupBtn.innerHTML = uiFormat.icon('plus', 14);
+    addGroupBtn.title = 'Novo conjunto';
+    addGroupBtn.setAttribute('aria-label', 'Novo conjunto');
+    addGroupBtn.addEventListener('click', () => {
+      document.getElementById('btnRailNewGroup')?.click();
+    });
+    heading.append(headingTitle, addGroupBtn);
+    host.appendChild(heading);
+
+    const list = document.createElement('div');
+    list.className = 'lib-groups-rail-list';
+
+    const makeAllRow = () => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lib-rail-group-btn' + (!uiState.libraryGroupFilter ? ' active' : '');
+      btn.setAttribute('aria-pressed', String(!uiState.libraryGroupFilter));
+      const label = document.createElement('span');
+      label.className = 'lib-rail-group-name';
+      label.textContent = 'Todos';
+      const cnt = document.createElement('span');
+      cnt.className = 'lib-rail-group-count';
+      cnt.textContent = String(reg.TILE_FAMILIES_META.length);
+      btn.append(label, cnt);
+      btn.addEventListener('click', () => {
+        uiState.libraryGroupFilter = '';
+        renderLibraryGroupsRail();
+        renderLibraryManagerTree();
+      });
+      return btn;
+    };
+    list.appendChild(makeAllRow());
+
+    grouped.forEach((grp) => {
+      const row = document.createElement('div');
+      row.className = 'lib-rail-group-row' + (uiState.libraryGroupFilter === grp.id ? ' active' : '');
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'lib-rail-group-select';
+      selectBtn.setAttribute('aria-pressed', String(uiState.libraryGroupFilter === grp.id));
+      selectBtn.title = grp.name;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'lib-rail-group-name';
+      nameSpan.textContent = grp.name;
+      const countSpan = document.createElement('span');
+      countSpan.className = 'lib-rail-group-count';
+      countSpan.textContent = String(grp.families.length);
+      selectBtn.append(nameSpan, countSpan);
+      selectBtn.addEventListener('click', () => {
+        uiState.libraryGroupFilter = grp.id;
+        renderLibraryGroupsRail();
+        renderLibraryManagerTree();
+      });
+
+      const switchLabel = document.createElement('label');
+      switchLabel.className = 'lib-rail-mosaic-switch';
+      switchLabel.title = `Ativo no Mosaico: ${grp.name}`;
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = isGroupActiveInMosaic(grp);
+      input.disabled = grp.families.length === 0;
+      input.setAttribute('aria-label', `Ativar conjunto ${grp.name} no Mosaico`);
+      input.addEventListener('change', () => toggleGroupInMosaic(grp, input.checked));
+      const track = document.createElement('span');
+      track.className = 'spectrum-switch';
+      track.setAttribute('aria-hidden', 'true');
+      const thumb = document.createElement('span');
+      thumb.className = 'spectrum-switch-thumb';
+      track.appendChild(thumb);
+      switchLabel.append(input, track);
+
+      row.append(selectBtn, switchLabel);
+      list.appendChild(row);
+    });
+
+    host.appendChild(list);
+  }
+
+  function createCanvas2DP5Adapter(ctx) {
+    let doFill = true;
+    let doStroke = false;
+    let fillRuleVal = 'nonzero';
+    let inShape = false;
+    let subStarted = false;
+    let curX = 0;
+    let curY = 0;
+    let startX = 0;
+    let startY = 0;
+    const styleStack = [];
+
+    const flushDraw = () => {
+      if (doFill) ctx.fill(fillRuleVal === 'evenodd' ? 'evenodd' : 'nonzero');
+      if (doStroke) ctx.stroke();
+    };
+
+    const adapter = {
+      drawingContext: ctx,
+      CLOSE: 'CLOSE',
+      CENTER: 'CENTER',
+      CORNER: 'CORNER',
+      ROUND: 'round',
+      SQUARE: 'butt',
+      PROJECT: 'square',
+      MITER: 'miter',
+      BEVEL: 'bevel',
+      push() {
+        styleStack.push({ doFill, doStroke, fillRuleVal });
+        ctx.save();
+      },
+      pop() {
+        const prev = styleStack.pop();
+        if (prev) {
+          doFill = prev.doFill;
+          doStroke = prev.doStroke;
+          fillRuleVal = prev.fillRuleVal;
+        }
+        ctx.restore();
+      },
+      translate(x, y) { ctx.translate(x, y); },
+      rotate(a) { ctx.rotate(a); },
+      scale(sx, sy) { ctx.scale(sx, sy === undefined ? sx : sy); },
+      fill(c) { doFill = true; if (c !== undefined && c !== null) ctx.fillStyle = String(c); },
+      noFill() { doFill = false; },
+      stroke(c) { doStroke = true; if (c !== undefined && c !== null) ctx.strokeStyle = String(c); },
+      noStroke() { doStroke = false; },
+      strokeWeight(w) { ctx.lineWidth = Number(w) || 1; },
+      strokeCap(c) { ctx.lineCap = c === 'PROJECT' ? 'square' : c === 'SQUARE' ? 'butt' : (c || 'round').toLowerCase(); },
+      strokeJoin(j) { ctx.lineJoin = (j || 'miter').toLowerCase(); },
+      fillRule(r) { fillRuleVal = r === 'evenodd' ? 'evenodd' : 'nonzero'; },
+      rect(x, y, w, h, rad) {
+        ctx.beginPath();
+        if (rad && rad > 0 && typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, rad);
+        else ctx.rect(x, y, w, h);
+        flushDraw();
+      },
+      ellipse(cx, cy, w, h) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(w) / 2, Math.abs(h) / 2, 0, 0, Math.PI * 2);
+        flushDraw();
+      },
+      circle(cx, cy, d) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.abs(d) / 2, 0, Math.PI * 2);
+        flushDraw();
+      },
+      line(x1, y1, x2, y2) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        if (doStroke) ctx.stroke();
+      },
+      triangle(x1, y1, x2, y2, x3, y3) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        ctx.closePath();
+        flushDraw();
+      },
+      arc(cx, cy, w, h, start, end) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(w) / 2, Math.abs(h) / 2, 0, start, end);
+        flushDraw();
+      },
+      beginShape() {
+        inShape = true;
+        subStarted = false;
+        ctx.beginPath();
+      },
+      beginContour() {
+        subStarted = false;
+      },
+      endContour() {
+        if (subStarted) ctx.closePath();
+        subStarted = false;
+      },
+      vertex(x, y) {
+        if (!inShape) return;
+        if (!subStarted) {
+          ctx.moveTo(x, y);
+          startX = x;
+          startY = y;
+          subStarted = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+        curX = x;
+        curY = y;
+      },
+      bezierVertex(c1x, c1y, c2x, c2y, x, y) {
+        if (!inShape) return;
+        if (!subStarted) {
+          ctx.moveTo(curX || 0, curY || 0);
+          subStarted = true;
+        }
+        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x, y);
+        curX = x;
+        curY = y;
+      },
+      endShape(mode) {
+        if (!inShape) return;
+        if (mode === 'CLOSE') ctx.closePath();
+        flushDraw();
+        inShape = false;
+        subStarted = false;
+      }
+    };
+    return adapter;
+  }
+
+  function renderLibraryInspectorPreview() {
+    if (typeof document === 'undefined') return;
+    const { reg, d4 } = resolveDeps();
+    const fam = ensureValidSelection();
+    if (!fam || !reg) return;
+
+    const mosaicToggle = document.getElementById('libraryActiveMosaicToggle');
+    if (mosaicToggle) {
+      mosaicToggle.checked = isFamilyActiveInMosaic(fam);
+    }
+
+    const previewImg = document.getElementById('librarySelectionPreview');
+    const thumbs = hostCtx?.studioState?.thumbnailCache;
+    const thumbSrc = thumbs && fam.tileIds?.length ? thumbs.get(fam.tileIds[0]) : '';
+    if (previewImg && thumbSrc) {
+      previewImg.classList.remove('hidden');
+      if (previewImg.getAttribute('src') !== thumbSrc) previewImg.src = thumbSrc;
+      previewImg.dataset.familyId = fam.id;
+      previewImg.alt = fam.name || 'Prévia da peça';
+    }
+
+    const canvas = document.getElementById('libraryD4PreviewCanvas');
+    if (!canvas || typeof canvas.getContext !== 'function' || !d4) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const size = canvas.width;
+    const half = size / 2;
+    const fg = hostCtx?.studioState?.fgColor || '#e2e0dc';
+    const bg = hostCtx?.studioState?.bgColor || '#0c0c0e';
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, size, size);
+
+    const tileId = fam.tileIds[0];
+    const renderFn = reg.TILE_RENDERERS[tileId];
+    if (typeof renderFn === 'function') {
+      const adapter = createCanvas2DP5Adapter(ctx);
+      const transforms = [
+        [0, 0, 'id'],
+        [half, 0, 'mx'],
+        [0, half, 'my'],
+        [half, half, 'r180']
+      ];
+      transforms.forEach(([ox, oy, key]) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(ox, oy, half, half);
+        ctx.clip();
+        ctx.translate(ox + half / 2, oy + half / 2);
+        d4.applyD4ToContext(adapter, key);
+        renderFn(adapter, half, half, 0, fg);
+        ctx.restore();
+      });
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(half, 0); ctx.lineTo(half, size);
+    ctx.moveTo(0, half); ctx.lineTo(size, half);
+    ctx.stroke();
   }
 
   function renderD4LivePanel() {
@@ -1371,7 +1878,8 @@
       const thumbs = hostCtx && hostCtx.studioState ? hostCtx.studioState.thumbnailCache : null;
       fam.tileIds.forEach((tid, vIdx) => {
         const repKey = (fam.variantTransforms && fam.variantTransforms[vIdx]) || 'id';
-        const d4Meta = (d4 && d4.D4_METADATA && d4.D4_METADATA[repKey]) || { short: repKey.toUpperCase(), arrow: '' };
+        const d4Meta = (d4 && d4.D4_METADATA && d4.D4_METADATA[repKey]) || { short: repKey.toUpperCase(), icon: 'd4Id' };
+        const d4IconName = d4Meta.icon || 'd4Id';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'tile-live-variant-card' + (vIdx === uiState.selectedVariantIndex ? ' active' : '');
@@ -1383,7 +1891,7 @@
             ${imgSrc ? `<img src="${imgSrc}" alt="Tile #${tid}">` : ''}
             <span class="tile-swatch-id">${tid}</span>
           </div>
-          <span class="tile-live-variant-tag">${escapeHtml(d4Meta.short)} ${escapeHtml(d4Meta.arrow)}</span>
+          <span class="tile-live-variant-tag">${uiFormat.icon(d4IconName, 12)}<span>${escapeHtml(d4Meta.short)}</span></span>
         `;
 
         btn.addEventListener('click', () => {
@@ -1446,12 +1954,26 @@
     }
   }
 
+  function applyLibraryThumbScale() {
+    if (typeof document === 'undefined') return;
+    const container = document.getElementById('libMgrTreeContainer');
+    const scale = Math.max(75, Math.min(175, Number(uiState.thumbScale) || 100));
+    uiState.thumbScale = scale;
+    const slider = document.getElementById('libThumbScaleSlider');
+    if (slider && Number(slider.value) !== scale) slider.value = String(scale);
+    if (container && container.style && typeof container.style.setProperty === 'function') {
+      container.style.setProperty('--lib-thumb-size', `${Math.round((44 * scale) / 100)}px`);
+      container.style.setProperty('--lib-card-min', `${Math.max(96, Math.round((132 * scale) / 100))}px`);
+    }
+  }
+
   function renderLibraryManagerTree() {
     if (typeof document === 'undefined') return;
     const { reg } = resolveDeps();
     const container = document.getElementById('libMgrTreeContainer');
     const counterBadge = document.getElementById('libMgrCounterBadge');
     if (!container || !reg) return;
+    applyLibraryThumbScale();
 
     const totalFams = reg.TILE_FAMILIES_META.length;
     const totalTiles = reg.TILE_RENDERERS.length;
@@ -1489,6 +2011,7 @@
       const filteredFams = grp.families.filter((fam) => {
         if (uiState.filterMode === 'custom' && fam.builtIn) return false;
         if (uiState.filterMode === 'builtin' && !fam.builtIn) return false;
+        if (uiState.filterMode === 'mosaic' && !isFamilyActiveInMosaic(fam)) return false;
         if (!query) return true;
         const matchFam = fam.name.toLowerCase().includes(query) || fam.id.toLowerCase().includes(query);
         const matchGrp = grp.name.toLowerCase().includes(query);
@@ -1497,7 +2020,7 @@
       });
 
       // Keep empty custom groups visible when unfiltered so user can drop families into them or rename/delete them
-      if (filteredFams.length === 0 && (query || (uiState.filterMode === 'custom' && grp.builtIn) || (uiState.filterMode === 'builtin' && !grp.builtIn))) {
+      if (filteredFams.length === 0 && (query || uiState.filterMode === 'mosaic' || (uiState.filterMode === 'custom' && grp.builtIn) || (uiState.filterMode === 'builtin' && !grp.builtIn))) {
         return;
       }
 
@@ -1624,8 +2147,9 @@
         const addFamBtn = document.createElement('button');
         addFamBtn.type = 'button';
         addFamBtn.className = 'lib-mini-icon-btn';
-        addFamBtn.textContent = '+';
-        addFamBtn.title = `Criar novo subtile dentro de "${grp.name}"`;
+        addFamBtn.innerHTML = uiFormat.icon('plus', 14);
+        addFamBtn.title = `Criar nova peça dentro de "${grp.name}"`;
+        addFamBtn.setAttribute('aria-label', addFamBtn.title);
         addFamBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           handleCreateFamily(grp.id);
@@ -1660,7 +2184,7 @@
       const renGrpBtn = document.createElement('button');
       renGrpBtn.type = 'button';
       renGrpBtn.className = 'lib-mini-icon-btn';
-      renGrpBtn.innerHTML = uiFormat.icon('edit');
+      renGrpBtn.innerHTML = uiFormat.icon('rename');
       renGrpBtn.title = 'Renomear grupo';
       renGrpBtn.setAttribute('aria-label', renGrpBtn.title);
       renGrpBtn.addEventListener('click', (e) => {
@@ -1698,9 +2222,11 @@
 
         filteredFams.forEach((fam, famIdx) => {
           const isSelected = fam.id === uiState.selectedFamilyId;
+          const activeInMosaic = isFamilyActiveInMosaic(fam);
           const row = document.createElement('div');
           row.className = 'lib-family-row' +
             (isSelected ? ' active' : '') +
+            (activeInMosaic ? ' in-mosaic' : '') +
             (fam.builtIn ? ' is-builtin' : ' is-custom');
           row.tabIndex = 0;
           row.setAttribute('role', 'button');
@@ -1711,14 +2237,10 @@
             }
           });
           row.dataset.familyId = fam.id;
-          let familyClickTimer;
-          row.addEventListener('dblclick', () => { clearTimeout(familyClickTimer); if (!fam.protected) { window.WorkspaceNavigation?.closeLibrary?.(); openTilesStudio(fam.id); } });
+          row.addEventListener('dblclick', () => { window.WorkspaceNavigation?.closeLibrary?.(); openTilesStudio(fam.id); });
           row.draggable = !fam.protected && uiState.editingFamilyId !== fam.id;
 
-          row.addEventListener('click', () => {
-            clearTimeout(familyClickTimer);
-            familyClickTimer = setTimeout(() => selectFamily(fam.id, 0), 280);
-          });
+          row.addEventListener('click', () => selectFamily(fam.id, 0));
 
           if (!fam.protected) {
             row.addEventListener('dragstart', (e) => {
@@ -1806,20 +2328,7 @@
             const nameSpan = document.createElement('span');
             nameSpan.className = 'lib-family-name';
             nameSpan.textContent = fam.name;
-            if (!fam.builtIn) {
-              nameSpan.addEventListener('dblclick', (e) => {
-                e.stopPropagation();
-                if (!fam.protected) { window.WorkspaceNavigation?.closeLibrary?.(); openTilesStudio(fam.id); }
-              });
-            }
             nameLine.appendChild(nameSpan);
-
-            if (!fam.builtIn) {
-              const customTag = document.createElement('span');
-              customTag.className = 'lib-custom-pill';
-              customTag.textContent = 'Autoral';
-              nameLine.appendChild(customTag);
-            }
 
             const metaLine = document.createElement('div');
             metaLine.className = 'lib-family-meta-line';
@@ -1830,6 +2339,14 @@
 
             infoWrap.appendChild(nameLine);
             infoWrap.appendChild(metaLine);
+          }
+
+          if (activeInMosaic) {
+            const mosaicDot = document.createElement('span');
+            mosaicDot.className = 'lib-mosaic-dot';
+            mosaicDot.title = 'Ativo no Mosaico';
+            mosaicDot.setAttribute('aria-label', 'Ativo no Mosaico');
+            row.appendChild(mosaicDot);
           }
 
           const rowActions = document.createElement('div');
@@ -1864,6 +2381,32 @@
             rowActions.appendChild(downBtn);
           }
 
+          const mosaicBtn = document.createElement('button');
+          mosaicBtn.type = 'button';
+          mosaicBtn.className = 'lib-mini-icon-btn' + (activeInMosaic ? ' is-mosaic-on' : '');
+          mosaicBtn.innerHTML = uiFormat.icon('pieces');
+          mosaicBtn.title = activeInMosaic ? 'Remover do Mosaico' : 'Ativar no Mosaico';
+          mosaicBtn.setAttribute('aria-label', 'Ativo no Mosaico');
+          mosaicBtn.setAttribute('aria-pressed', String(activeInMosaic));
+          mosaicBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleFamilyInMosaic(fam);
+          });
+          rowActions.appendChild(mosaicBtn);
+
+          const editCardBtn = document.createElement('button');
+          editCardBtn.type = 'button';
+          editCardBtn.className = 'lib-mini-icon-btn';
+          editCardBtn.innerHTML = uiFormat.icon('edit');
+          editCardBtn.title = fam.builtIn || fam.protected ? 'Inspecionar peça' : 'Editar peça';
+          editCardBtn.setAttribute('aria-label', editCardBtn.title);
+          editCardBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            window.WorkspaceNavigation?.closeLibrary?.();
+            openTilesStudio(fam.id);
+          });
+          rowActions.appendChild(editCardBtn);
+
           const dupBtn = document.createElement('button');
           dupBtn.type = 'button';
           dupBtn.className = 'lib-mini-icon-btn accent';
@@ -1880,7 +2423,7 @@
             const renBtn = document.createElement('button');
             renBtn.type = 'button';
             renBtn.className = 'lib-mini-icon-btn';
-            renBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6V3h16v3M12 3v18M8 21h8"/></svg>';
+            renBtn.innerHTML = uiFormat.icon('rename');
             renBtn.title = 'Renomear família';
             renBtn.setAttribute('aria-label', renBtn.title);
             renBtn.addEventListener('click', (e) => {
@@ -1900,12 +2443,6 @@
               handleDeleteFamily(fam.id);
             });
 
-            const editBtn = document.createElement('button');
-            editBtn.type = 'button'; editBtn.className = 'lib-mini-icon-btn';
-            editBtn.innerHTML = uiFormat.icon('edit'); editBtn.title = 'Editar peça';
-            editBtn.setAttribute('aria-label', 'Editar peça');
-            editBtn.addEventListener('click', e => { e.stopPropagation(); window.WorkspaceNavigation?.closeLibrary?.(); openTilesStudio(fam.id); });
-            rowActions.appendChild(editBtn);
             rowActions.appendChild(renBtn);
             rowActions.appendChild(delBtn);
           }
@@ -1983,9 +2520,9 @@
     document.body.dataset.vectorTool = ve.state.activeTool;
     const toolMeta = ve.VECTOR_TOOLS.find((t) => t.id === ve.state.activeTool) || ve.VECTOR_TOOLS[0];
     if (toolLabelEl) {
-      const toolName = commands.get('tiles', ve.state.activeTool)?.name || toolMeta.label;
-      toolLabelEl.textContent = toolName;
-      toolLabelEl.title = toolMeta.shortcut ? `Tecla ${toolMeta.shortcut}` : '';
+      const toolName = (typeof commands !== 'undefined' && commands?.get?.('tiles', ve.state.activeTool)?.name) || toolMeta.label;
+      toolLabelEl.textContent = 'Forma';
+      toolLabelEl.title = toolMeta.shortcut ? `${toolName} (${toolMeta.shortcut})` : toolName;
     }
 
 
@@ -2056,15 +2593,14 @@
         });
       });
       (pathfinder || container).appendChild(boolBlock);
-      iconizePropertyActions();
     }
 
 
     if (fam.builtIn || fam.protected) {
       if (selBadge) selBadge.textContent = 'Protegida';
       container.innerHTML = `
-        <button type="button" id="btnPropsDuplicateBuiltIn" class="mini-btn accent" title="Criar cópia editável" aria-label="Criar cópia editável">
-          ${uiFormat.icon('copy')}<span>Criar cópia</span>
+        <button type="button" id="btnPropsDuplicateBuiltIn" class="mini-btn accent" title="Duplicar para editar" aria-label="Duplicar para editar">
+          ${uiFormat.icon('copy')}<span>Duplicar para editar</span>
         </button>
       `;
       document.getElementById('btnPropsDuplicateBuiltIn')?.addEventListener('click', () => {
@@ -2127,30 +2663,6 @@
       container.appendChild(penBlock);
     }
 
-    // 1. Quick 1/3 Ribbon Presets Block
-    const presetBlock = document.createElement('div');
-    presetBlock.className = 'vec-props-subblock vec-presets-section';
-    presetBlock.innerHTML = `
-      <div class="vec-subblock-title" title="Inserir bases de fita de largura 1/3">Bases</div>
-      <div class="vec-preset-chips">
-        <button type="button" class="vec-preset-btn" data-preset="stripe-h-1-3" title="Adicionar faixa horizontal central de largura 1/3">+ Faixa H 1/3</button>
-        <button type="button" class="vec-preset-btn" data-preset="stripe-v-1-3" title="Adicionar faixa vertical central de largura 1/3">+ Faixa V 1/3</button>
-        <button type="button" class="vec-preset-btn" data-preset="curve-tl-1-3" title="Adicionar arco anular Truchet 90° de largura 1/3">+ Curva 90° 1/3</button>
-        <button type="button" class="vec-preset-btn" data-preset="quarter-pie-tl" title="Adicionar quarto de círculo sólido no canto">+ Quarto Sólido</button>
-      </div>
-    `;
-    presetBlock.querySelectorAll('[data-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const created = ve.createRibbonPreset(btn.dataset.preset);
-        if (!created) return;
-        const nextShapes = [...shapes.map((s) => JSON.parse(JSON.stringify(s))), created];
-        ve.state.selectedShapeIds = [created.id];
-        ve.state.selectedNodes = [];
-        commitFamilyShapes(famDoc.id, nextShapes);
-      });
-    });
-
-
     // 2. Align & Selection Quick Actions
     const hasSel = selected.length > 0;
     const alignBlock = document.createElement('div');
@@ -2171,14 +2683,14 @@
         </div>
         <div class="vec-subblock-title" style="margin-top:5px;"><span>Transformar</span></div>
         <div class="vec-transform-actions"><div class="vec-d4-strip">
-          <button type="button" class="mini-btn" data-sel-d4="r90" title="Girar seleção +90° horário" ${!hasSel ? 'disabled' : ''}>↻ +90°</button>
-          <button type="button" class="mini-btn" data-sel-d4="r270" title="Girar seleção -90° anti-horário" ${!hasSel ? 'disabled' : ''}>↺ -90°</button>
-          <button type="button" class="mini-btn" data-sel-d4="mx" title="Espelhar seleção horizontalmente (mx)" ${!hasSel ? 'disabled' : ''}>↔ Esp. H</button>
-          <button type="button" class="mini-btn" data-sel-d4="my" title="Espelhar seleção verticalmente (my)" ${!hasSel ? 'disabled' : ''}>↕ Esp. V</button>
+          <button type="button" class="mini-btn" data-sel-d4="r90" title="Girar seleção +90° horário" ${!hasSel ? 'disabled' : ''}>+90°</button>
+          <button type="button" class="mini-btn" data-sel-d4="r270" title="Girar seleção -90° anti-horário" ${!hasSel ? 'disabled' : ''}>-90°</button>
+          <button type="button" class="mini-btn" data-sel-d4="mx" title="Espelhar seleção horizontalmente (mx)" ${!hasSel ? 'disabled' : ''}>Esp. H</button>
+          <button type="button" class="mini-btn" data-sel-d4="my" title="Espelhar seleção verticalmente (my)" ${!hasSel ? 'disabled' : ''}>Esp. V</button>
         </div>
         <div class="vec-inline-actions" style="margin-top:3px;">
           <button type="button" class="mini-btn" id="btnVecPropDuplicate" title="Duplicar seleção (Ctrl+D)" ${!hasSel ? 'disabled' : ''}>Duplicar</button>
-          <button type="button" class="mini-btn" id="btnVecPropToPath" title="Converter forma paramétrica em caminho Bezier editável" ${!selected.some(s => s.type !== 'path') ? 'disabled' : ''}>⬡ Converter em Caminho</button>
+          <button type="button" class="mini-btn" id="btnVecPropToPath" title="Converter forma paramétrica em caminho Bezier editável" ${!selected.some(s => s.type !== 'path') ? 'disabled' : ''}>Converter em Caminho</button>
           <button type="button" class="mini-btn danger" id="btnVecPropDelete" title="Excluir seleção (Delete)" ${!hasSel ? 'disabled' : ''}>Excluir</button>
         </div></div>
     `;
@@ -2222,7 +2734,7 @@
       selectionFields.innerHTML = `
         <div class="vec-subblock-title">Geometria</div>
         <div class="vec-props-grid">
-          ${[['X', 'Posição horizontal'], ['Y', 'Posição vertical'], ['W', 'Largura'], ['H', 'Altura']].map(([short, title]) => `<div class="vec-prop-field"><label title="${title}">${short}</label><input type="text" value="—" disabled aria-label="${title}"></div>`).join('')}
+          ${[['X', 'Posição horizontal'], ['Y', 'Posição vertical'], ['L', 'Largura'], ['A', 'Altura']].map(([short, title]) => `<div class="vec-prop-field"><label title="${title}">${short}</label><input type="text" value="—" disabled aria-label="${title}"></div>`).join('')}
         </div>
       `;
       container.appendChild(selectionFields);
@@ -2306,6 +2818,10 @@
       <div class="vec-style-toggles">
         <label class="vec-check-chip" title="Preenchimento"><input type="checkbox" id="vecPropFillChk" aria-label="Preenchimento" ${hasFill ? 'checked' : ''}>${uiFormat.icon('fill', 16)}</label>
         <label class="vec-check-chip" title="Traço"><input type="checkbox" id="vecPropStrokeChk" aria-label="Traço" ${hasStroke ? 'checked' : ''}>${uiFormat.icon('shapeLine', 16)}</label>
+        <div class="vec-style-presets" role="group" aria-label="Predefinições de traço">
+          <button type="button" class="mini-btn" title="Traço com espessura 1/6" data-sw-preset="${(1 / 6).toFixed(6)}">1/6</button>
+          <button type="button" class="mini-btn" title="Traço com espessura 1/3" data-sw-preset="${(1 / 3).toFixed(6)}">1/3</button>
+        </div>
       </div>
         <div class="vec-props-grid" style="margin-top:3px;">
           <div class="vec-prop-field">
@@ -2320,10 +2836,6 @@
               <option value="square" ${capVal === 'square' ? 'selected' : ''}>Quadrada</option>
             </select>
           </div>
-        </div>
-        <div class="vec-inline-actions" style="margin-top:2px;">
-          <button type="button" class="mini-btn" title="Traço com espessura 1/6" data-sw-preset="${(1 / 6).toFixed(6)}">1/6</button>
-          <button type="button" class="mini-btn" title="Traço com espessura 1/3" data-sw-preset="${(1 / 3).toFixed(6)}">1/3</button>
         </div>
         <div class="vec-prop-field" style="margin-top:3px;">
           <label title="Regra de preenchimento vetorial para contornos múltiplos e furos">Regra</label>
@@ -2380,10 +2892,10 @@
           <div class="vec-props-grid">
             <div class="vec-prop-field"><label>X</label><input type="number" step="0.05" data-sprop="x" value="${fmt(sh.x)}"></div>
             <div class="vec-prop-field"><label>Y</label><input type="number" step="0.05" data-sprop="y" value="${fmt(sh.y)}"></div>
-            <div class="vec-prop-field"><label title="Largura">W</label><input type="number" step="0.05" min="0.01" data-sprop="w" value="${fmt(sh.w)}"></div>
-            <div class="vec-prop-field"><label title="Altura">H</label><input type="number" step="0.05" min="0.01" data-sprop="h" value="${fmt(sh.h)}"></div>
+            <div class="vec-prop-field"><label title="Largura">L</label><input type="number" step="0.05" min="0.01" data-sprop="w" value="${fmt(sh.w)}"></div>
+            <div class="vec-prop-field"><label title="Altura">A</label><input type="number" step="0.05" min="0.01" data-sprop="h" value="${fmt(sh.h)}"></div>
             <div class="vec-prop-field"><label>Raio</label><input type="number" step="0.02" min="0" data-sprop="radius" value="${fmt(sh.radius)}"></div>
-            <div class="vec-prop-field"><label>Giro°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
+            <div class="vec-prop-field"><label title="Rotação">°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
           </div>
         `;
       } else if (sh.type === 'ellipse') {
@@ -2394,7 +2906,7 @@
             <div class="vec-prop-field"><label>CY</label><input type="number" step="0.05" data-sprop="cy" value="${fmt(sh.cy)}"></div>
             <div class="vec-prop-field"><label>RX</label><input type="number" step="0.05" min="0.01" data-sprop="rx" value="${fmt(sh.rx)}"></div>
             <div class="vec-prop-field"><label>RY</label><input type="number" step="0.05" min="0.01" data-sprop="ry" value="${fmt(sh.ry ?? sh.rx)}"></div>
-            <div class="vec-prop-field"><label>Giro°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
+            <div class="vec-prop-field"><label title="Rotação">°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
           </div>
         `;
       } else if (sh.type === 'polygon') {
@@ -2407,7 +2919,7 @@
             <div class="vec-prop-field"><label>RY</label><input type="number" step="0.05" min="0.01" data-sprop="ry" value="${fmt(sh.ry ?? sh.rx)}"></div>
             <div class="vec-prop-field"><label>Lados</label><input type="number" step="1" min="3" max="16" data-sint="sides" value="${sh.sides || 5}"></div>
             <div class="vec-prop-field"><label>Estrela</label><input type="number" step="0.05" min="0" max="0.95" data-sprop="starRatio" value="${fmt(sh.starRatio)}"></div>
-            <div class="vec-prop-field"><label>Giro°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
+            <div class="vec-prop-field"><label title="Rotação">°</label><input type="number" step="15" data-sdeg="rotation" value="${deg(sh.rotation)}"></div>
           </div>
         `;
       } else if (sh.type === 'arc') {
@@ -2554,7 +3066,6 @@
     }
     container.appendChild(styleBlock);
     container.appendChild(alignBlock);
-    container.appendChild(presetBlock);
     iconizePropertyActions();
   }
 
@@ -2654,6 +3165,9 @@
       row.dataset.zIndex = String(idx);
 
       if (isEditable) {
+        const wrap = document.createElement('label');
+        wrap.className = 'tile-layer-select-wrap spectrum-checkbox';
+        wrap.addEventListener('click', (e) => e.stopPropagation());
         const check = document.createElement('input');
         check.type = 'checkbox'; check.className = 'tile-layer-select';
         check.checked = isSelected; check.disabled = isHidden || isLocked;
@@ -2666,7 +3180,12 @@
           ve.state.selectedNodes = [];
           renderShapePropsPanel(true); renderLayersPanel(); requestHostRedraw();
         });
-        row.appendChild(check);
+        const box = document.createElement('span');
+        box.className = 'spectrum-check-box';
+        box.setAttribute('aria-hidden', 'true');
+        box.innerHTML = uiFormat.icon('check', 12);
+        wrap.append(check, box);
+        row.appendChild(wrap);
       }
 
       if (isEditable && !isRenaming) {
@@ -2709,7 +3228,7 @@
         const grip = document.createElement('span');
         grip.className = 'tile-layer-drag-grip';
         grip.title = 'Arrastar para reordenar Z-index';
-        grip.textContent = '⋮⋮';
+        grip.innerHTML = uiFormat.icon('dragGrip', 14);
         row.appendChild(grip);
       }
 
@@ -2912,8 +3431,30 @@
 
   function placeSelectionActionsInControlBar() {
     const host = document.getElementById('topPieceTransform');
-    const actions = document.querySelector('#vecPropsContainer .vec-selection-actions');
-    if (host && actions) host.replaceChildren(actions);
+    const inspector = document.getElementById('dock-workspace-tiles');
+    const isProtected = inspector?.dataset.selectionState === 'protected';
+    const actions = isProtected
+      ? null
+      : (document.querySelector('#vecPropsContainer .vec-selection-actions') || host?.querySelector('.vec-selection-actions') || null);
+    const boolContainer = document.getElementById('tilePathfinderContainer');
+    const boolStrip = isProtected
+      ? null
+      : (boolContainer?.querySelector('.vec-bool-strip') || host?.querySelector('.vec-bool-strip') || null);
+    const pfSection = document.getElementById('tilePathfinderSection');
+    if (host) {
+      const items = [actions, boolStrip].filter(Boolean);
+      const unchanged = host.children.length === items.length
+        && items.every((node, idx) => host.children[idx] === node);
+      if (!unchanged) {
+        host.replaceChildren(...items);
+      }
+      if (boolContainer && (isProtected || (boolStrip && boolStrip.parentElement === host))) {
+        boolContainer.replaceChildren();
+      }
+      if (pfSection) {
+        pfSection.classList.toggle('hidden', !boolContainer || !boolContainer.querySelector('button'));
+      }
+    }
   }
 
   function iconizePropertyActions() {
@@ -2925,20 +3466,20 @@
       horizontal: 'distributeH', vertical: 'distributeV',
       close: 'pathClosed', open: 'pathOpen', cancel: 'close',
       btnPropsDuplicateBuiltIn: 'copy', btnVecPropDuplicate: 'copy',
-      btnVecPropDelete: 'trash', btnVecPropToPath: 'curve',
+      btnVecPropDelete: 'trash', btnVecPropToPath: 'convertToPath',
       btnVecToggleSmooth: 'curve', btnVecSubdivideSeg: 'nodePlus',
       r90: 'rotate', r270: 'rotateCCW', mx: 'flipX', my: 'flipY'
     };
-    document.querySelectorAll('#vecPropsContainer button, #tilePathfinderContainer button').forEach(button => {
+    document.querySelectorAll('#vecPropsContainer button, #tilePathfinderContainer button, #topPieceTransform button').forEach(button => {
       const key = button.dataset.boolOp || button.dataset.selD4 || button.dataset.preset || button.dataset.distrib || button.dataset.penAct || button.id;
       const iconName = button.dataset.boolOp || iconNames[key];
       if (!iconName || !uiFormat.hasIcon(iconName)) return;
       const names = {unite:'Unir',subtract:'Menos frente',intersect:'Interseção',exclude:'Excluir',r90:'Girar 90°',r270:'Girar -90°',mx:'Espelhar H',my:'Espelhar V',
-        btnVecPropDuplicate:'Duplicar',btnVecPropDelete:'Excluir',btnVecPropToPath:'Converter em caminho',btnPropsDuplicateBuiltIn:'Criar cópia',btnVecToggleSmooth:'Suavizar',btnVecSubdivideSeg:'Inserir nó',
+        btnVecPropDuplicate:'Duplicar',btnVecPropDelete:'Excluir',btnVecPropToPath:'Converter em caminho',btnPropsDuplicateBuiltIn:'Duplicar para editar',btnVecToggleSmooth:'Suavizar',btnVecSubdivideSeg:'Inserir nó',
         'stripe-h-1-3':'Faixa H','stripe-v-1-3':'Faixa V','curve-tl-1-3':'Arco 90°','quarter-pie-tl':'Quarto de círculo',horizontal:'Distribuir H',vertical:'Distribuir V',close:'Fechar caminho',open:'Concluir caminho',cancel:'Cancelar'};
       const name = names[key] || button.getAttribute('aria-label') || button.title || button.textContent.trim();
       button.setAttribute('aria-label', name); button.title = name;
-      const labelled = false;
+      const labelled = button.id === 'btnPropsDuplicateBuiltIn';
       if (!labelled) button.classList.add('icon-only');
       button.innerHTML = uiFormat.icon(iconName, 18) + (labelled
         ? `<span>${name}</span>`
@@ -2956,10 +3497,12 @@
     renderTopBarControls();
     renderLeftPaneState();
     renderShapePropsPanel();
-    iconizePropertyActions();
     renderLayersPanel();
     renderD4LivePanel();
+    renderQuickStrip();
+    renderLibraryGroupsRail();
     renderLibraryManagerTree();
+    renderLibraryInspectorPreview();
     setInspectorPanel(uiState.inspectorPanel);
     if (typeof window !== 'undefined') window.WorkspaceNavigation?.refresh?.();
     hostCtx?.updateStatusBar?.();
@@ -3430,7 +3973,7 @@
       rotational_c4: 'Bloco Giro C4 2×2'
     };
 
-    const artboard = `Subtile [-0.5, +0.5] (${studioState.zoomPercent || 100}%)`;
+    const artboard = `Peça [-0.5, +0.5] (${studioState.zoomPercent || 100}%)`;
     const grid = `${fam.name} • #${activeTileId} (${repKey}) • ${fam.tileIds.length}v • ${previewLabels[uiState.previewMode] || ''}`;
 
     let hover;
@@ -3512,7 +4055,22 @@
     document.getElementById('btnTileSelectAll')?.addEventListener('click', () => selectObjects(true));
     document.getElementById('btnTileDeselect')?.addEventListener('click', () => selectObjects(false));
     document.getElementById('tileLibraryGroupFilter')?.addEventListener('change', (e) => {
-      uiState.libraryGroupFilter = e.target.value; renderLibraryManagerTree();
+      uiState.libraryGroupFilter = e.target.value;
+      renderLibraryGroupsRail();
+      renderLibraryManagerTree();
+    });
+    document.getElementById('libThumbScaleSlider')?.addEventListener('input', (e) => {
+      uiState.thumbScale = Number(e.target.value) || 100;
+      applyLibraryThumbScale();
+    });
+    document.getElementById('libMgrTreeContainer')?.addEventListener('dblclick', (e) => {
+      const row = e.target.closest?.('.lib-family-row');
+      if (!row || e.target.closest('button, input, select')) return;
+      const fid = row.dataset.familyId;
+      if (fid) {
+        window.WorkspaceNavigation?.closeLibrary?.();
+        openTilesStudio(fid);
+      }
     });
     document.getElementById('btnTileExpandGroups')?.addEventListener('click', () => {
       uiState.collapsedGroups.clear(); renderLibraryManagerTree();
@@ -3654,7 +4212,7 @@
       if (!store) return;
       const stamp = new Date().toISOString().slice(0, 10);
       triggerDownloadJSON(`tiling_stripes_custom_subtiles_${stamp}.json`, store.exportLibraryJSON({ customOnly: true }));
-      notifyToast('Pacote de subtiles customizados exportado em JSON.');
+      notifyToast('Pacote de peças autorais exportado em JSON.');
     };
 
     document.getElementById('btnExportLibraryJson')?.addEventListener('click', exportFull);
@@ -3692,6 +4250,7 @@
       }
     };
     document.getElementById('btnImportSubtileSvg')?.addEventListener('click', () => openSvgPicker(true));
+    document.getElementById('btnLibraryImportSvg')?.addEventListener('click', () => openSvgPicker(true));
     document.getElementById('btnLayersImportSvg')?.addEventListener('click', () => openSvgPicker(false));
     svgInput?.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
@@ -3785,6 +4344,11 @@
         uiState.filterMode = btn.dataset.libFilter || 'all';
         renderLibraryManagerTree();
       });
+    });
+
+    document.getElementById('libraryActiveMosaicToggle')?.addEventListener('change', (e) => {
+      const fam = ensureValidSelection();
+      if (fam) toggleFamilyInMosaic(fam, Boolean(e.target.checked));
     });
 
 

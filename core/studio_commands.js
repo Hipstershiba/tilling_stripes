@@ -43,7 +43,7 @@
   add('mosaic', 'selectRect', 'Retângulo', 'Shift+M', ['toolSelectRect'], ctx => ctx.selectRegion('rect'), {detail:'Shift+arraste adiciona à seleção.'});
   add('mosaic', 'selectBrush', 'Pincel de seleção', 'W', ['toolSelectBrush'], ctx => ctx.selectRegion('brush'), {detail:'Shift+arraste adiciona à seleção.'});
   add('mosaic', 'generate', 'Gerar mosaico', 'G', ['btnRandomize'], ctx => ctx.generate());
-  add('mosaic', 'eraser', 'Borracha', 'E', [], ctx => ctx.eraser());
+  add('mosaic', 'eraser', 'Borracha', 'E', ['toolEraser'], ctx => ctx.eraser());
   add('mosaic', 'swap', 'Inverter cores', 'X', ['btnSwapColors'], ctx => ctx.swap());
   add('tiles', 'duplicate', 'Duplicar formas', 'Ctrl+D', ['btnVecPropDuplicate'], ctx => ctx.duplicate(), {
     available: ctx => Boolean(ctx.canDuplicate?.()), unavailable: ctx => ctx.duplicateUnavailable?.()

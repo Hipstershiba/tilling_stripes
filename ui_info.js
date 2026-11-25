@@ -52,7 +52,7 @@
         "body": [
             "Clique ou arraste para pintar. O botão direito gira o padrão em 90°.",
             "Alt+arraste captura uma região. Ampliar editor permite montar o padrão com a paleta.",
-            "Use − / + ou a roda para mudar o tamanho. Com encaixe ativo, o ajuste avança por blocos.",
+            "Use - / + ou a roda para mudar o tamanho. Com encaixe ativo, o ajuste avança por blocos.",
             "0° remove giros e espelhamentos do padrão."
         ]
     },
@@ -60,16 +60,16 @@
         "title": "Girar",
         "body": [
             "Clique para girar 90°; botão direito gira no sentido contrário ou volta à variante anterior.",
-            "Use − / + ou a roda para mudar a área. Ajustar ao bloco liga ou desliga o encaixe.",
+            "Use - / + ou a roda para mudar a área. Ajustar ao bloco liga ou desliga o encaixe.",
             "Escolha entre girar cada peça ou girar o bloco inteiro."
         ]
     },
     'stamp': {
-        "title": "Clonar",
+        "title": "Carimbo",
         "body": [
             "Alt+arraste captura; clique aplica. C também inicia a captura e Escape cancela.",
             "O botão direito gira a estampa em 90°. O escopo define onde ela se repete.",
-            "Pincel e clone guardam padrões separados. Use Ampliar editor para editar a estampa."
+            "Pincel e carimbo guardam padrões separados. Use Ampliar editor para editar a estampa."
         ]
     },
     'freeze': {
@@ -93,7 +93,7 @@
             "Continua as regiões de tinta ou de fundo entre peças vizinhas.",
             "Tinta e vazio contam como regiões: uma fita fina pode continuar numa mais larga, e dois lados brancos cheios preferem contraste a virar uma massa branca.",
             "Só as células canônicas dos blocos-fonte são escolhidas; as demais seguem sendo imagens D4.",
-            "Variedade (0–100%) é a temperatura: 0% mantém a emenda mais fiel; valores altos aceitam emendas menos exatas para usar peças diferentes.",
+            "Variedade (0-100%) é a temperatura: 0% mantém a emenda mais fiel; valores altos aceitam emendas menos exatas para usar peças diferentes.",
             "Peças preservadas e a simetria da composição continuam valendo."
         ]
     },
@@ -135,7 +135,7 @@
         "body": [
             "Cada família reúne um desenho mestre e suas variantes de giro e espelho.",
             "As famílias originais são protegidas. Use Criar cópia para alterá-las.",
-            "A peça vazia (#84) é usada pela Borracha (E). Nos indicadores de compatibilidade, ✓ indica simetria nos eixos ou no centro; – indica assimetria. Na Mandala D4 estrita, uma peça incompatível dá lugar à peça vazia.",
+            "A peça vazia (#84) é usada pela Borracha (E). Nos indicadores de compatibilidade, o visto indica simetria nos eixos ou no centro; o traço indica assimetria. Na Mandala D4 estrita, uma peça incompatível dá lugar à peça vazia.",
             "Conjuntos organizam famílias; arraste uma família para movê-la entre conjuntos.",
             "Ao excluir uma família em uso, suas peças no mosaico ficam vazias. Faça um backup JSON para guardar a biblioteca."
         ]
@@ -200,7 +200,7 @@
       INFO_TOPICS.scopes.body = scopes.map((s) => `${s.name} (${s.shortcut}): ${window.UiFormat?.formatProductDescription(s.description) || s.description}`);
 
       const names = scopes.map(s => `${s.name} (${s.shortcut})`).join(', ');
-      const scIndex = INFO_TOPICS.shortcuts.body.findIndex(l => l.includes('1 a 6') || l.includes('1-6') || l.includes('1–6'));
+      const scIndex = INFO_TOPICS.shortcuts.body.findIndex(l => l.includes('1 a 6') || l.includes('1-6'));
       const shortcutLine = `Q ou Tab (Shift para voltar): Ciclar escopos de edição 1 a 6 (${names}).`;
       if (scIndex >= 0) {
         INFO_TOPICS.shortcuts.body[scIndex] = shortcutLine;
@@ -222,7 +222,7 @@
       'Ctrl+U alterna o encaixe nos blocos; Shift inverte momentaneamente o encaixe ao editar.',
       'Q ou Tab: ciclar escopos 1 a 6 (Shift inverte); Tab somente no canvas de edição. Em controles, Tab navega pelo foco.',
       'Setas no canvas em Inspeção: navegar gerações. Escape cancela o gesto e retorna o foco à ferramenta.',
-      'Seleção: Shift+M delimita um retângulo; W pinta uma máscara. Arraste dentro da região para mover; arraste fora dela para selecionar novamente. S ativa Clonar e aplica cópias. C recaptura; T alterna seleção e clonagem. A barra contextual mostra as dimensões e o histórico. Escape cancela o gesto.',
+      'Seleção: Shift+M delimita um retângulo; W pinta uma máscara. Arraste dentro da região para mover; arraste fora dela para selecionar novamente. S ativa Carimbo e aplica cópias. C recaptura; T alterna seleção e carimbo. A barra contextual mostra as dimensões e o histórico. Escape cancela o gesto.',
       'No editor de peças:', ...commands.help('tiles'),
       'Ctrl+D duplica formas selecionadas. Sem seleção, selecione formas; em peça protegida, use Criar cópia.',
       'Escape cancela Caneta/arrasto ou limpa a seleção, sem sair do editor. Ctrl+E ou Voltar ao mosaico muda de ambiente.',
@@ -242,6 +242,7 @@
   let tooltipTrigger = null;
   let tooltipDescription = null;
   let activeTriggerEl = null;
+  let returnFocusEl = null;
   let isPopoverOpen = false;
 
   function init() {
@@ -281,6 +282,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && isPopoverOpen) {
         e.preventDefault();
+        e.stopPropagation();
         hidePopover();
       }
     });
@@ -291,7 +293,8 @@
       hideTooltip();
     }, { passive: true });
 
-    // Tooltip event delegation (pointerenter / focusin / pointerleave / focusout)
+    // Tooltip event delegation (pointerenter / focusin / pointerleave / focusout / pointerdown)
+    document.addEventListener('pointerdown', hideTooltip, true);
     document.addEventListener('pointerenter', handleTooltipEnter, true);
     document.addEventListener('pointerleave', handleTooltipLeave, true);
     document.addEventListener('focusin', handleTooltipEnter, true);
@@ -300,6 +303,7 @@
 
   function showPopover(topicKey, triggerEl) {
     if (!popoverEl || !INFO_TOPICS[topicKey]) return;
+    hideTooltip();
 
     const data = INFO_TOPICS[topicKey];
     popoverTitleEl.textContent = data.title;
@@ -318,6 +322,11 @@
     activeTriggerEl = triggerEl;
     if (activeTriggerEl) {
       activeTriggerEl.setAttribute('aria-expanded', 'true');
+      returnFocusEl = activeTriggerEl;
+    } else {
+      const prev = document.activeElement;
+      const menuTrigger = prev?.closest?.('.app-menu-group')?.querySelector?.('.app-menu-trigger');
+      returnFocusEl = menuTrigger || (prev && prev !== document.body && !popoverEl.contains(prev) ? prev : null);
     }
 
     // Position popover relative to triggerEl
@@ -390,11 +399,12 @@
   function positionPopover(triggerEl) {
     if (!popoverEl) return;
     const padding = 10;
-    const popWidth = Math.min(popoverEl.dataset.topic === 'shortcuts' ? 440 : 360, window.innerWidth - padding * 2);
+    const popWidth = Math.min(popoverEl.dataset.topic === 'shortcuts' ? 520 : 360, window.innerWidth - padding * 2);
     popoverEl.style.width = `${popWidth}px`;
 
-    if (!triggerEl) {
-      // Center in screen if no trigger
+    const rect = triggerEl ? triggerEl.getBoundingClientRect() : null;
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      // Center in screen if trigger is absent or hidden
       popoverEl.style.top = '50%';
       popoverEl.style.left = '50%';
       popoverEl.style.transform = 'translate(-50%, -50%)';
@@ -402,7 +412,6 @@
     }
 
     popoverEl.style.transform = 'none';
-    const rect = triggerEl.getBoundingClientRect();
     const popHeight = popoverEl.offsetHeight || 220;
 
     let left = rect.left + rect.width / 2 - popWidth / 2;
@@ -430,13 +439,63 @@
       // Return focus to trigger element
       try { activeTriggerEl.focus(); } catch (_) {}
       activeTriggerEl = null;
+      returnFocusEl = null;
+    } else if (returnFocusEl) {
+      try { returnFocusEl.focus(); } catch (_) {}
+      returnFocusEl = null;
     }
   }
 
+  function parseTooltipParts(rawText) {
+    const clean = String(rawText || '').trim();
+    const parts = clean.split(/\s*[•—]\s*/);
+    let head = parts[0] || clean;
+    let hint = parts.length > 1 ? parts.slice(1).join(' • ') : '';
+    let shortcut = '';
+    const match = head.match(/^(.*?)\s*\(([^()]{1,22})\)\s*$/);
+    if (match) {
+      const candidate = match[2].trim();
+      const isKey = /^(?:Tecla\s+)?(?:Ctrl|Shift|Alt|\+|-|\?|Tab|Espaço|Enter|Esc|Delete|Seta\s+\w+|[A-Z0-9\\])$/i.test(candidate)
+        || /\+/.test(candidate);
+      if (isKey) {
+        head = match[1].trim();
+        shortcut = candidate.replace(/^Tecla\s+/i, '');
+      }
+    }
+    return { name: head || clean, shortcut, hint };
+  }
+
+  function renderTooltipDom(el, text) {
+    const { name, shortcut, hint } = parseTooltipParts(text);
+    const head = document.createElement('div');
+    head.className = 'ui-tooltip-head';
+    const strong = document.createElement('strong');
+    strong.className = 'ui-tooltip-name';
+    strong.textContent = name;
+    head.appendChild(strong);
+    if (shortcut) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = shortcut;
+      head.appendChild(kbd);
+    }
+    const nodes = [head];
+    if (hint) {
+      const desc = document.createElement('div');
+      desc.className = 'ui-tooltip-hint';
+      desc.textContent = hint;
+      nodes.push(desc);
+    }
+    el.replaceChildren(...nodes);
+  }
+
   function handleTooltipEnter(e) {
-    const el = e.target.closest?.('[data-tooltip], [title]');
+    const el = e.target.closest?.('[data-tooltip], [data-suspended-title], [title]');
     if (!el || el.closest('#infoPopover')) return;
-    const text = el.dataset.tooltip || el.getAttribute('title');
+    if (e?.type === 'focusin') {
+      if (el.dataset?.suppressFocusTooltip) return;
+      if (typeof el.matches === 'function' && !el.matches(':focus-visible')) return;
+    }
+    const text = el.dataset.tooltip || el.getAttribute('data-suspended-title') || el.getAttribute('title');
     if (!text) return;
     showTooltip(text, el);
   }
@@ -454,8 +513,26 @@
       tooltipTrigger = triggerEl;
       tooltipDescription = triggerEl.getAttribute('aria-describedby');
       triggerEl.setAttribute('aria-describedby', [tooltipDescription, 'uiTooltip'].filter(Boolean).join(' '));
+      const nativeTitle = triggerEl.getAttribute('title');
+      if (nativeTitle) {
+        triggerEl.setAttribute('data-suspended-title', nativeTitle);
+        triggerEl.removeAttribute('title');
+      }
     }
-    tooltipEl.textContent = text;
+    if (typeof document !== 'undefined') {
+      const openDialog = typeof document.querySelector === 'function' ? document.querySelector('dialog[open]') : null;
+      const targetParent = (openDialog && typeof openDialog.contains === 'function' && openDialog.contains(triggerEl))
+        ? openDialog
+        : document.body;
+      if (targetParent && typeof targetParent.appendChild === 'function' && tooltipEl.parentElement !== targetParent) {
+        targetParent.appendChild(tooltipEl);
+      }
+    }
+    if (typeof document !== 'undefined' && typeof tooltipEl.replaceChildren === 'function') {
+      renderTooltipDom(tooltipEl, text);
+    } else {
+      tooltipEl.textContent = text;
+    }
     tooltipEl.classList.remove('hidden');
 
     const padding = 8;
@@ -465,8 +542,11 @@
     let left = rect.left + rect.width / 2 - tipRect.width / 2;
     left = Math.max(padding, Math.min(window.innerWidth - tipRect.width - padding, left));
 
-    let top = rect.top - tipRect.height - 6;
-    if (top < padding) {
+    const preferBottom = triggerEl.dataset?.tooltipPlacement === 'bottom';
+    let top = preferBottom ? rect.bottom + 6 : rect.top - tipRect.height - 6;
+    if (preferBottom && top + tipRect.height > window.innerHeight - padding) {
+      top = rect.top - tipRect.height - 6;
+    } else if (!preferBottom && top < padding) {
       top = rect.bottom + 6;
     }
 
@@ -477,7 +557,15 @@
   function hideTooltip() {
     if (!tooltipEl) return;
     tooltipEl.classList.add('hidden');
+    if (typeof document !== 'undefined' && document.body && typeof document.body.appendChild === 'function' && tooltipEl.parentElement && tooltipEl.parentElement !== document.body) {
+      document.body.appendChild(tooltipEl);
+    }
     if (tooltipTrigger) {
+      const suspendedTitle = tooltipTrigger.getAttribute('data-suspended-title');
+      if (suspendedTitle) {
+        tooltipTrigger.setAttribute('title', suspendedTitle);
+        tooltipTrigger.removeAttribute('data-suspended-title');
+      }
       if (tooltipDescription) tooltipTrigger.setAttribute('aria-describedby', tooltipDescription);
       else tooltipTrigger.removeAttribute('aria-describedby');
       tooltipTrigger = null;

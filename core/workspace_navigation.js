@@ -17,7 +17,9 @@
   };
   const guideControlId = (mode,key) => guideControls[mode]?.[key] || null;
   function syncViews() {
-    const current = libraryOpen ? 'library' : tiles() ? 'tiles' : 'mosaic';
+    const current = (libraryOpen || doc?.body?.classList?.contains('library-page-open'))
+      ? 'library'
+      : tiles() ? 'tiles' : 'mosaic';
     doc?.querySelectorAll('[data-studio-view]').forEach(button => {
       if (button.dataset.studioView === current) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -27,13 +29,24 @@
     return length ? (current + direction + length) % length : -1;
   }
   function route(open) {
-    if (!win?.history || !win.location) return;
-    const url = win.location.pathname + win.location.search + (open ? '#biblioteca' : '');
-    if (open) { if (win.location.hash !== '#biblioteca') win.history.pushState(null, '', url); }
-    else if (win.location.hash === '#biblioteca') win.history.replaceState(null, '', url);
+    if (!win?.location) return;
+    const isFile = win.location.protocol === 'file:';
+    try {
+      if (!isFile && win.history && typeof win.history.pushState === 'function') {
+        const url = win.location.pathname + win.location.search + (open ? '#biblioteca' : '');
+        if (open) { if (win.location.hash !== '#biblioteca') win.history.pushState(null, '', url); }
+        else if (win.location.hash === '#biblioteca') win.history.replaceState(null, '', url);
+        return;
+      }
+      if (open) { if (win.location.hash !== '#biblioteca') win.location.hash = '#biblioteca'; }
+      else if (win.location.hash === '#biblioteca') win.location.hash = '';
+    } catch (_) {
+      // Ignore SecurityError when History API or hash updates are blocked (e.g. file://).
+    }
   }
   function refresh() {
     syncViews();
+    syncMenus();
     if (!libraryOpen) return;
     const meta = win.TileRegistry?.getFamilyById(studio()?.state.selectedFamilyId);
     const title = byId('librarySelectionName');
@@ -66,10 +79,20 @@
     page.hidden = false; page.classList.remove('hidden');
     const panel = byId('panel-tile-library-mgr');
     if (panel) { panel.hidden = false; panel.setAttribute('role', 'region'); panel.removeAttribute('aria-labelledby'); panel.setAttribute('aria-label', 'Catálogo de peças'); }
+    syncViews();
+    syncMenus();
     if (updateRoute) route(true);
     studio()?.refresh?.(); refresh();
     byId('libraryPageTitle')?.focus();
     return true;
+  }
+  function focusStudioTab(mode = tiles() ? 'tiles' : 'mosaic') {
+    const viewBtn = doc.querySelector?.(`[data-studio-view="${mode}"]`);
+    if (viewBtn && typeof viewBtn.focus === 'function') {
+      viewBtn.focus();
+      return;
+    }
+    byId('canvas-stage')?.focus?.();
   }
   function closeLibrary(updateRoute = true) {
     if (!libraryOpen) return;
@@ -78,9 +101,16 @@
     if (page) { page.hidden = true; page.classList.add('hidden'); }
     doc.body.classList.remove('library-page-open');
     syncViews();
+    syncMenus();
     if (updateRoute) route(false);
     studio()?.refresh?.();
-    const target = lastEditorFocus?.isConnected && !lastEditorFocus.closest('[hidden], .hidden') ? lastEditorFocus : byId('menu-library');
+    const isVisibleTarget = (el) => {
+      if (!el || !el.isConnected || el.closest('[hidden], .hidden')) return false;
+      return typeof el.getClientRects === 'function' ? el.getClientRects().length > 0 : true;
+    };
+    const target = isVisibleTarget(lastEditorFocus)
+      ? lastEditorFocus
+      : doc.querySelector?.(`[data-studio-view="${tiles() ? 'tiles' : 'mosaic'}"]`) || byId('menu-library');
     target?.focus();
   }
   function closeMenus(restoreFocus = false) {
@@ -101,10 +131,25 @@
   function available(item) {
     const action = item.dataset.menuAction;
     if (!action) return item.id !== 'btnExportSubtileSvg' || Boolean(win.TileRegistry?.getFamilyById(studio()?.state.selectedFamilyId));
-    if (action === 'open-library' || action === 'help' || action === 'import-svg') return true;
+    if (action === 'open-library') return !libraryOpen;
+    if (action === 'help' || action === 'import-svg') return true;
     if (action === 'export-groups') return Boolean(win.LibraryExport && win.LibraryStore);
     if (action === 'close-library') return libraryOpen;
     if (action === 'library-click') return Boolean(control(item));
+    if (action === 'focus') {
+      const target = byId(item.dataset.menuTarget);
+      return Boolean(target && !target.disabled);
+    }
+    if (action === 'library-item') {
+      if (!libraryOpen) return false;
+      const target = byId(item.dataset.menuTarget);
+      return Boolean(target && !target.disabled);
+    }
+    if (action === 'mosaic-object') {
+      if (libraryOpen || tiles()) return false;
+      const target = byId(item.dataset.menuTarget);
+      return Boolean(target && !target.disabled);
+    }
     if (action === 'tile-command') return canEdit() && studio()?.canRunCommand?.(item.dataset.menuTarget);
     if (action === 'undo' || action === 'redo') {
       if (libraryOpen) return false;
@@ -121,14 +166,31 @@
     return Boolean(target && !target.disabled);
   }
   function syncMenus() {
+    const mode = libraryOpen ? 'library' : (tiles() ? 'tiles' : 'mosaic');
     doc.querySelectorAll('#app-menubar .menu-command').forEach(item => {
-      item.hidden = Boolean(item.dataset.menuMode && item.dataset.menuMode !== (tiles() ? 'tiles' : 'mosaic'));
+      const modes = item.dataset.menuMode ? item.dataset.menuMode.trim().split(/\s+/) : null;
+      item.hidden = Boolean(modes && !modes.includes(mode));
       item.disabled = item.hidden || !available(item); item.setAttribute('aria-disabled', String(item.disabled));
       if (item.dataset.menuAction === 'guide') {
         item.setAttribute('role', 'menuitemcheckbox');
         const checked = Boolean(control(item)?.classList.contains('active'));
         item.setAttribute('aria-checked', String(checked));
       }
+    });
+    doc.querySelectorAll('#app-menubar .app-menu-popup').forEach((popup) => {
+      let seenVisible = false;
+      let lastVisibleSep = null;
+      for (const child of Array.from(popup.children || [])) {
+        if (child.classList?.contains('menu-separator')) {
+          child.hidden = !seenVisible;
+          if (!child.hidden) lastVisibleSep = child;
+          seenVisible = false;
+        } else if (!child.hidden) {
+          seenVisible = true;
+          lastVisibleSep = null;
+        }
+      }
+      if (lastVisibleSep) lastVisibleSep.hidden = true;
     });
   }
   function items(index = openIndex) {
@@ -149,7 +211,12 @@
     if (action === 'import-svg') { openLibrary(); return; }
     if (action === 'export-groups') return win.LibraryExport?.open();
     if (action === 'close-library') return closeLibrary();
-    if (action === 'help') { closeLibrary(); byId('btnHelp')?.click(); return; }
+    if (action === 'help') {
+      if (win.InfoUI?.showPopover) { win.InfoUI.showPopover('shortcuts', null); return; }
+      closeLibrary(); byId('btnHelp')?.click(); return;
+    }
+    if (action === 'focus') { byId(item.dataset.menuTarget)?.focus(); return; }
+    if (action === 'library-item' || action === 'mosaic-object') { byId(item.dataset.menuTarget)?.click(); return; }
     if (action === 'tile-command') { studio()?.runCommand?.(item.dataset.menuTarget); return; }
     if (action === 'undo' || action === 'redo') {
       if (tiles()) studio()?.runCommand?.(action);
@@ -164,7 +231,7 @@
     if (event.key === 'F10' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); closeMenus(); triggers[0]?.focus(); return; }
     const inside = event.target.closest?.('#app-menubar');
     if (openIndex < 0 && !inside) {
-      if (libraryOpen && event.key === 'Escape' && !event.target.closest?.('input,select,textarea') && !doc.querySelector('#subtileConfirmDialog:not(.hidden), #subtileImportDialog:not(.hidden)')) {
+      if (libraryOpen && event.key === 'Escape' && !event.target.closest?.('input,select,textarea') && !doc.querySelector('#infoPopover:not(.hidden), #subtileConfirmDialog:not(.hidden), #subtileImportDialog:not(.hidden), #libraryExportDialog:not(.hidden), #dirtyGuardDialog:not(.hidden), #brushEditorDialog:not(.hidden), dialog[open]')) {
         event.preventDefault(); event.stopPropagation(); closeLibrary();
       }
       return;
@@ -190,7 +257,7 @@
     if (!doc || initialized) return;
     initialized = true; triggers = Array.from(doc.querySelectorAll('.app-menu-trigger'));
     if (typeof MutationObserver !== 'undefined') {
-      new MutationObserver(syncViews).observe(doc.body, { attributes: true, attributeFilter: ['data-studio-mode'] });
+      new MutationObserver(syncViews).observe(doc.body, { attributes: true, attributeFilter: ['data-studio-mode', 'class'] });
     }
     doc.querySelectorAll('[data-studio-view]').forEach(button => {
       button.addEventListener('click', () => {
@@ -219,6 +286,7 @@
     });
     byId('app-menubar')?.addEventListener('click', event => {
       const item = event.target.closest('.menu-command'); if (!item || item.disabled) return;
+      event.stopPropagation();
       const trigger = triggers[openIndex];
       closeMenus(); if (item.dataset.menuAction) execute(item);
       if (doc.activeElement === item || item.contains(doc.activeElement)) trigger?.focus();
@@ -228,11 +296,11 @@
     byId('btnCloseLibrary')?.addEventListener('click', () => closeLibrary());
     ['btnUseActiveInBrush', 'btnSoloActiveInMosaic'].forEach(id => {
       byId(id)?.addEventListener('click', () => {
-        if (libraryOpen) { closeLibrary(); byId('btnStudioTilesMode')?.focus(); }
+        if (libraryOpen) { closeLibrary(); focusStudioTab('mosaic'); }
       }, true);
     });
     byId('btnEditLibraryPiece')?.addEventListener('click', () => {
-      const id = studio()?.state.selectedFamilyId; closeLibrary(); studio()?.openTilesStudio?.(id); byId('btnStudioTilesMode')?.focus();
+      const id = studio()?.state.selectedFamilyId; closeLibrary(); studio()?.openTilesStudio?.(id); focusStudioTab('tiles');
     });
     const followRoute = () => { if (win.location.hash === '#biblioteca') { if (!libraryOpen) openLibrary(false); } else closeLibrary(false); };
     win.addEventListener('popstate', followRoute); win.addEventListener('hashchange', followRoute);

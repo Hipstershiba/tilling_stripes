@@ -1211,7 +1211,7 @@ function restoreDocumentSnapshot(snap) {
 }
 
 // ============================================================================
-// Spout output: browser → tools/spout_bridge.py → SpoutGL (shared texture)
+// Spout output: browser -> tools/spout_bridge.py -> SpoutGL (shared texture)
 // ============================================================================
 
 let spoutSocket = null;
@@ -1657,10 +1657,11 @@ function renderSwatchesPanel() {
   }
   function solo(key, ids, label) {
     const active = generatorUiState.isolation?.key === key;
-    const el = button(active ? '↶' : '◉', 'family-solo-btn',
+    const el = button('', 'family-solo-btn',
       active ? 'Restaurar a seleção anterior ao isolamento' : `Isolar ${label}`, key + ':solo', () => toggleGeneratorIsolation(key, ids));
     el.setAttribute('aria-pressed', String(active));
-    if (window.UiFormat?.icon) el.innerHTML = window.UiFormat.icon(active ? 'reset' : 'eye');
+    if (window.UiFormat?.icon) el.innerHTML = window.UiFormat.icon(active ? 'reset' : 'isolate');
+    else el.textContent = active ? 'Restaurar' : 'Isolar';
     return el;
   }
   for (const group of grouped) {
@@ -1678,6 +1679,8 @@ function renderSwatchesPanel() {
           if (generatorUiState.collapsedGroups.has(group.id)) generatorUiState.collapsedGroups.delete(group.id); else generatorUiState.collapsedGroups.add(group.id);
           renderSwatchesPanel();
         });
+        if (window.UiFormat?.icon) disclosure.innerHTML = window.UiFormat.icon(open ? 'chevronDown' : 'chevronRight', 12);
+        else disclosure.textContent = open ? 'Recolher' : 'Expandir';
         disclosure.hidden = Boolean(query);
         disclosure.setAttribute('aria-expanded', String(open));
         disclosure.setAttribute('aria-controls', `generatorGroup-${group.id}`);
@@ -1690,7 +1693,9 @@ function renderSwatchesPanel() {
         });
         toggle.setAttribute('role', 'checkbox'); toggle.setAttribute('aria-checked', count === ids.length ? 'true' : count ? 'mixed' : 'false');
         const indicator = document.createElement('span'); indicator.className = 'family-check-indicator'; indicator.setAttribute('aria-hidden', 'true');
-        indicator.textContent = count === ids.length ? '✓' : count ? '–' : ''; toggle.prepend(indicator);
+        if (window.UiFormat?.icon) indicator.innerHTML = count === ids.length ? window.UiFormat.icon('check', 12) : count ? window.UiFormat.icon('dash', 12) : '';
+        else indicator.textContent = count === ids.length ? 'all' : count ? 'part' : '';
+        toggle.prepend(indicator);
         heading.appendChild(toggle); heading.appendChild(solo('group:' + group.id, ids, `conjunto ${group.name}`)); container.appendChild(heading);
         groupBody = document.createElement('div'); groupBody.id = `generatorGroup-${group.id}`;
         groupBody.className = 'generator-group-body'; groupBody.hidden = !open;
@@ -1705,14 +1710,19 @@ function renderSwatchesPanel() {
         fam.tileIds.forEach(id => all ? StudioState.allowedTiles.delete(id) : StudioState.allowedTiles.add(id)); renderSwatchesPanel(); regenerateMosaic(true);
       });
       toggle.setAttribute('role', 'checkbox'); toggle.setAttribute('aria-checked', all ? 'true' : selected ? 'mixed' : 'false');
-      const mark = document.createElement('span'); mark.className = 'family-check-indicator'; mark.setAttribute('aria-hidden', 'true'); mark.textContent = all ? '✓' : selected ? '–' : ''; toggle.prepend(mark);
+      const mark = document.createElement('span'); mark.className = 'family-check-indicator'; mark.setAttribute('aria-hidden', 'true');
+      if (window.UiFormat?.icon) mark.innerHTML = all ? window.UiFormat.icon('check', 12) : selected ? window.UiFormat.icon('dash', 12) : '';
+      else mark.textContent = all ? 'all' : selected ? 'part' : '';
+      toggle.prepend(mark);
       header.appendChild(toggle);
       const count = document.createElement('span'); count.className = 'family-count-tag'; count.textContent = `${selected}/${fam.tileIds.length}`; header.appendChild(count);
       const open = Boolean(query) || generatorUiState.expanded.has(fam.id);
-      const disclosure = button(open ? '⌃' : '⌄', 'generator-family-expand', `Variantes de ${fam.name}`, fam.id + ':expand', () => {
+      const disclosure = button('', 'generator-family-expand', `Variantes de ${fam.name}`, fam.id + ':expand', () => {
         if (generatorUiState.expanded.has(fam.id)) generatorUiState.expanded.delete(fam.id); else generatorUiState.expanded.add(fam.id);
         renderSwatchesPanel();
       });
+      if (window.UiFormat?.icon) disclosure.innerHTML = window.UiFormat.icon(open ? 'chevronUp' : 'chevronDown', 12);
+      else disclosure.textContent = open ? 'Recolher' : 'Expandir';
       disclosure.hidden = Boolean(query);
       disclosure.setAttribute('aria-expanded', String(open)); disclosure.setAttribute('aria-controls', `generatorVariants-${fam.id}`); header.appendChild(disclosure); card.appendChild(header);
       const details = document.createElement('div'); details.id = `generatorVariants-${fam.id}`; details.className = 'generator-variants'; details.hidden = !open;
@@ -1919,6 +1929,7 @@ function syncSymmetryPanelUI() {
 
   const subdivisionInput = document.getElementById('subdivisionInput');
   if (subdivisionInput) subdivisionInput.value = StudioState.subdivision * 2;
+  if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar();
   // Step 3: Subdivision buttons
   document.querySelectorAll('#subdivisionControl .seg-btn').forEach((btn) => {
     const s = parseInt(btn.dataset.sub, 10);
@@ -1954,16 +1965,44 @@ function syncZoomUI() {
       customOpt.value = 'custom';
       zoomSelect.prepend(customOpt);
     }
-    customOpt.textContent = StudioState.zoomMode === 'fit'
-      ? `${StudioState.zoomPercent}% (Ajustado)`
-      : `${StudioState.zoomPercent}%`;
+    customOpt.textContent = `${StudioState.zoomPercent}%`;
     zoomSelect.value = 'custom';
   }
+}
+
+const PAN_EDGE_PADDING = 36;
+
+function getViewportPanBounds() {
+  const pasteboard = document.getElementById('artboard-pasteboard');
+  const viewportW = pasteboard ? pasteboard.clientWidth : 0;
+  const viewportH = pasteboard ? pasteboard.clientHeight : 0;
+  if (!viewportW || !viewportH) {
+    return { measured: false, canPanX: false, canPanY: false, canPan: false, maxPanX: 0, maxPanY: 0 };
+  }
+  const scale = (StudioState.zoomPercent || 100) / 100;
+  const targetW = Math.max(1, Math.round((StudioState.width || 600) * scale));
+  const targetH = Math.max(1, Math.round((StudioState.height || 600) * scale));
+  const canPanX = targetW > viewportW;
+  const canPanY = targetH > viewportH;
+  const maxPanX = canPanX ? Math.ceil((targetW - viewportW) / 2) + PAN_EDGE_PADDING : 0;
+  const maxPanY = canPanY ? Math.ceil((targetH - viewportH) / 2) + PAN_EDGE_PADDING : 0;
+  return { measured: true, canPanX, canPanY, canPan: canPanX || canPanY, maxPanX, maxPanY };
+}
+
+function clampPanOffsets() {
+  const bounds = getViewportPanBounds();
+  if (!bounds.measured) return bounds;
+  const rawX = Number(StudioState.panOffsetX) || 0;
+  const rawY = Number(StudioState.panOffsetY) || 0;
+  StudioState.panOffsetX = bounds.canPanX ? Math.max(-bounds.maxPanX, Math.min(bounds.maxPanX, rawX)) : 0;
+  StudioState.panOffsetY = bounds.canPanY ? Math.max(-bounds.maxPanY, Math.min(bounds.maxPanY, rawY)) : 0;
+  return bounds;
 }
 
 function applyPanTransform() {
   const stage = document.getElementById('canvas-stage');
   const pasteboard = document.getElementById('artboard-pasteboard');
+  const bounds = clampPanOffsets();
   const x = Math.round(StudioState.panOffsetX || 0);
   const y = Math.round(StudioState.panOffsetY || 0);
   if (stage) {
@@ -1971,6 +2010,19 @@ function applyPanTransform() {
   }
   if (pasteboard) {
     pasteboard.style.backgroundPosition = `${x % 20}px ${y % 20}px`;
+    if (bounds.measured) {
+      if (pasteboard.dataset) pasteboard.dataset.canPan = String(bounds.canPan);
+      if (!bounds.canPan) {
+        if (StudioState.isPanning) {
+          StudioState.isPanning = false;
+          document.body?.classList?.remove('is-panning');
+        }
+        pasteboard.classList?.remove('panning');
+      }
+    }
+  }
+  if (typeof syncCanvasCursor === 'function') {
+    syncCanvasCursor();
   }
 }
 
@@ -2124,10 +2176,10 @@ function syncFreezeUI() {
     statusRow.classList.toggle('hidden', count === 0);
   }
   if (label) {
-    label.textContent = `${count} ${count === 1 ? 'subtile' : 'subtiles'}`;
+    label.textContent = `${count} ${count === 1 ? 'peça' : 'peças'}`;
   }
   if (editorCount) {
-    editorCount.textContent = count === 0 ? 'Nenhum' : `${count} ${count === 1 ? 'subtile' : 'subtiles'}`;
+    editorCount.textContent = count === 0 ? 'Nenhum' : `${count} ${count === 1 ? 'peça' : 'peças'}`;
     editorCount.className = count === 0 ? 'prop-badge secondary' : 'prop-badge freeze-active';
   }
   if (btnClearEditor) {
@@ -2142,7 +2194,7 @@ function clearFrozenCells() {
   pushEditHistorySnapshot();
   syncFreezeUI();
   saveStudioStateToStorage();
-  showEditorToast('Todos os subtiles foram descongelados (Ctrl+Z para desfazer).', 'info');
+  showEditorToast('Todas as peças foram liberadas (Ctrl+Z para desfazer).', 'info');
   redraw();
 }
 
@@ -2366,16 +2418,18 @@ function cancelToolGesture() {
   if (wasCapturing && isCloneReady()) StudioState.stampInteractionMode = 'apply';
 }
 function syncCanvasCursor() {
+  const panBounds = typeof getViewportPanBounds === 'function' ? getViewportPanBounds() : null;
+  const canPan = !panBounds || !panBounds.measured || panBounds.canPan;
   let mode = StudioState.activeTool;
-  if (StudioState.isPanning) mode = 'grabbing';
-  else if (StudioState.isSpaceDown || mode === 'pan') mode = 'grab';
+  if (StudioState.isPanning && canPan) mode = 'grabbing';
+  else if (StudioState.isSpaceDown || mode === 'pan') mode = canPan ? 'grab' : 'default';
   else if (mode === 'zoom') mode = StudioState.isAltDown ? 'zoom-out' : 'zoom-in';
   else if (StudioState.studioMode === 'tiles') mode = 'vector';
   else if (StudioState.isSelectingStampDrag ||
     ((mode === 'paint' || mode === 'stamp') && StudioState.isAltDown)) mode = 'capture';
   else if (mode === 'stamp' && mosaicTransferMode === 'move') mode = !StudioState.isShiftDown && regionContainsHit(StudioState.hoveredCell) ? 'move' : 'capture';
   else if (mode === 'stamp') mode = StudioState.stampInteractionMode === 'select' ? 'capture' : isCloneReady() ? 'clone' : 'unavailable';
-  else if (mode === 'paint' && StudioState.editBrushTileId === 84) mode = 'erase';
+  else if (mode === 'paint' && isEraserPattern()) mode = 'erase';
   if (StudioState.editScope === 'same_tile' && ['paint','erase','clone','rotate'].includes(mode)) {
     const pattern = StudioState.supertilePattern;
     const multi = mode === 'rotate' ? getToolSizeInfo('rotate').dim > 1
@@ -2481,7 +2535,8 @@ function activateStudioTool(tool, restorePaint = true) {
   if (tool === 'stamp' && !isCloneReady()) StudioState.stampInteractionMode = 'select';
   if (['paint','rotate','mirror','stamp','freeze'].includes(tool)) StudioState.workspace = 'edit';
   else if (tool === 'inspect') StudioState.workspace = 'generate';
-  document.getElementById('artboard-pasteboard')?.classList.toggle('panning', tool === 'pan' || StudioState.isSpaceDown);
+  const panBounds = getViewportPanBounds();
+  document.getElementById('artboard-pasteboard')?.classList.toggle('panning', (tool === 'pan' || StudioState.isSpaceDown) && (!panBounds.measured || panBounds.canPan));
   renderSupertileBuilderCanvas();
   renderEditBrushPalette();
   syncEditWorkspaceUI();
@@ -3168,7 +3223,7 @@ function handleCanvasMouseDown(e) {
       if (shouldSelectRegion) {
         startCanvasRegionCaptureDrag(hit);
       } else {
-        if (!isCloneReady()) { showEditorToast('Segure Alt e arraste para capturar uma região antes de clonar.', 'info'); return; }
+        if (!isCloneReady()) { showEditorToast('Segure Alt e arraste para capturar uma região antes de carimbar.', 'info'); return; }
         const activePat = ensureSupertilePattern();
         const isMultiCell = activePat.rows > 1 || activePat.cols > 1;
         if (StudioState.editScope === 'same_tile' && isMultiCell) {
@@ -3525,12 +3580,18 @@ function renderEditBrushPalette() {
 
       if (groupLabel && !groupHeaderAppended) {
         groupHeaderAppended = true;
+        const isExpanded = !collapsedBrushGroups.has(grp.id) || !!query;
         const groupHeading = document.createElement('div');
         groupHeading.className = 'swatches-group-heading';
-        groupHeading.textContent = groupLabel;
         groupHeading.tabIndex = 0;
         groupHeading.setAttribute('role', 'button');
-        groupHeading.setAttribute('aria-expanded', String(!collapsedBrushGroups.has(grp.id) || !!query));
+        groupHeading.setAttribute('aria-expanded', String(isExpanded));
+        if (window.UiFormat?.icon) {
+          groupHeading.innerHTML = window.UiFormat.icon(isExpanded ? 'chevronDown' : 'chevronRight', 12);
+        }
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = groupLabel;
+        groupHeading.appendChild(labelSpan);
         const toggleGroup = () => { if (collapsedBrushGroups.has(grp.id)) collapsedBrushGroups.delete(grp.id); else collapsedBrushGroups.add(grp.id); renderEditBrushPalette(); };
         groupHeading.addEventListener('click', toggleGroup);
         groupHeading.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGroup(); } });
@@ -3555,10 +3616,10 @@ function renderEditBrushPalette() {
       const jumpBtn = document.createElement('button');
       jumpBtn.type = 'button';
       jumpBtn.className = 'family-studio-jump-btn';
-      jumpBtn.innerHTML = window.UiFormat.icon(fam.builtIn ? 'copy' : 'edit');
+      jumpBtn.innerHTML = window.UiFormat.icon('openInStudio');
       jumpBtn.title = fam.builtIn
-        ? `Inspecionar / Duplicar "${fam.name}" no Estúdio de Subtiles`
-        : `Abrir "${fam.name}" no Estúdio de Subtiles`;
+        ? `Inspecionar / Duplicar "${fam.name}" no Editor de Peças`
+        : `Abrir "${fam.name}" no Editor de Peças`;
       jumpBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         window.SubtileStudioUI?.openTilesStudio(fam.id);
@@ -3768,7 +3829,7 @@ const TOOL_CONTEXT_LABELS = {
   paint: 'Pincel',
   rotate: 'Girar',
   mirror: 'Espelhar',
-  stamp: 'Clonar',
+  stamp: 'Carimbo',
   freeze: 'Preservar',
   pan: 'Mão',
   zoom: 'Zoom'
@@ -3786,27 +3847,35 @@ const TOOL_CONTEXT_ICONS = {
 
 function syncContextPanel() {
   const title = document.getElementById('ctxPanelTitle');
-  if (title) title.textContent = StudioState.studioMode === 'tiles' ? 'Editar peças' : 'Propriedades';
+  if (title) title.textContent = 'Propriedades';
 
   const tool = StudioState.activeTool;
+  const selecting = StudioState.studioMode !== 'tiles' && tool === 'stamp' && mosaicTransferMode === 'move';
+  const selCmd = mosaicSelectionShape === 'brush' ? 'selectBrush' : 'selectRect';
   const label = tool === 'paint' && isEraserPattern()
     ? 'Borracha'
-    : (window.StudioCommands?.get('mosaic', tool)?.name || TOOL_CONTEXT_LABELS[tool] || 'Edição');
+    : selecting
+      ? (window.StudioCommands?.get('mosaic', selCmd)?.name || (selCmd === 'selectBrush' ? 'Pincel de seleção' : 'Retângulo'))
+      : (window.StudioCommands?.get('mosaic', tool)?.name || TOOL_CONTEXT_LABELS[tool] || 'Edição');
   const nameEl = document.getElementById('topToolName');
   const iconEl = document.getElementById('topToolIcon');
   if (nameEl) nameEl.textContent = label;
   const toolContext = document.getElementById('topToolContext');
   if (toolContext) { toolContext.title = label; toolContext.setAttribute('aria-label', label); }
   if (iconEl && window.UiFormat?.icon) {
-    iconEl.innerHTML = window.UiFormat.icon(TOOL_CONTEXT_ICONS[tool] || 'cursor', 16);
+    const iconKey = (tool === 'paint' && isEraserPattern())
+      ? 'erase'
+      : selecting
+        ? selCmd
+        : (TOOL_CONTEXT_ICONS[tool] || 'cursor');
+    iconEl.innerHTML = window.UiFormat.icon(iconKey, 16);
   }
 }
 
 const RAIL_FLYOUTS = [
   { id: 'history', buttonId: 'btnToggleHistory', flyoutId: 'seedHistoryList' },
   { id: 'pieces', buttonId: 'railTogglePieces', flyoutId: 'railFlyoutPieces' },
-  { id: 'document', buttonId: 'railToggleDocument', flyoutId: 'railFlyoutDocument' },
-  { id: 'brush', buttonId: 'railToggleBrush', flyoutId: 'railFlyoutBrush' }
+  { id: 'document', buttonId: 'railToggleDocument', flyoutId: 'railFlyoutDocument' }
 ];
 
 const PROPERTY_TABS = [
@@ -3916,16 +3985,27 @@ function syncEditWorkspaceUI() {
 
   // 3. Top control bar: only the active tool's options stay visible.
   const activeTool = StudioState.activeTool;
-  const showBrushOptions = !inTilesMode;
+  const isEraser = activeTool === 'paint' && isEraserPattern();
+  const showInspectDoc = !inTilesMode && activeTool === 'inspect';
+  const showBrushOptions = !inTilesMode && ['paint', 'stamp'].includes(activeTool);
+  document.getElementById('ctxInspect')?.classList.toggle('hidden', !showInspectDoc);
   document.getElementById('ctxPaint')?.classList.toggle('hidden', !showBrushOptions);
   document.getElementById('rotateToolOptionsWrap')?.classList.toggle('hidden', !['rotate', 'mirror'].includes(activeTool));
+  document.getElementById('rotateBehaviorControl')?.closest?.('.top-seg-group')?.classList?.toggle('hidden', activeTool === 'mirror');
   document.getElementById('freezeToolOptionsWrap')?.classList.toggle('hidden', activeTool !== 'freeze');
   document.getElementById('topToolContext')?.classList.toggle('hidden', inTilesMode);
 
   // 3. Left Toolbar Active Tool Highlight
   const selecting = StudioState.studioMode !== 'tiles' && StudioState.activeTool === 'stamp' && mosaicTransferMode === 'move';
   document.querySelectorAll('#left-toolbar .tool-btn[data-tool]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.tool === StudioState.activeTool && !(selecting && b.dataset.tool === 'stamp'));
+    const toolName = b.dataset.tool;
+    const isActive = toolName === 'eraser'
+      ? isEraser
+      : toolName === 'paint'
+        ? (StudioState.activeTool === 'paint' && !isEraser)
+        : (toolName === StudioState.activeTool && !(selecting && toolName === 'stamp'));
+    b.classList.toggle('active', isActive);
+    b.setAttribute?.('aria-pressed', String(isActive));
   });
   document.querySelectorAll('[data-region-shape]').forEach(button => {
     const active = selecting && button.dataset.regionShape === mosaicSelectionShape;
@@ -4111,11 +4191,19 @@ function syncEditWorkspaceUI() {
     const cMeta = window.D4Symmetry.D4_METADATA[c0.transform] || window.D4Symmetry.D4_METADATA.id;
     const cName = window.TileRegistry.TILE_NAMES[c0.baseTileId] || `Tile #${c0.baseTileId}`;
     if (brushNameEl) { brushNameEl.textContent = cName; brushNameEl.title = `#${c0.baseTileId} · ${cName}`; }
-    if (brushD4El) { brushD4El.textContent = `${cMeta.short} ${cMeta.arrow}`; brushD4El.title = cMeta.label; }
+    if (brushD4El) {
+      const d4Svg = window.UiFormat?.icon ? window.UiFormat.icon(cMeta.icon || 'd4Id', 12) : '';
+      brushD4El.innerHTML = `${d4Svg}<span>${cMeta.short}</span>`;
+      brushD4El.title = cMeta.label;
+    }
     if (brushBadgeEl) brushBadgeEl.textContent = `1×1 • #${c0.baseTileId}`;
   } else {
     if (brushNameEl) brushNameEl.textContent = 'Padrão';
-    if (brushD4El) { brushD4El.textContent = `${d4Meta.short} ${d4Meta.arrow}`; brushD4El.title = d4Meta.label; }
+    if (brushD4El) {
+      const d4Svg = window.UiFormat?.icon ? window.UiFormat.icon(d4Meta.icon || 'd4Id', 12) : '';
+      brushD4El.innerHTML = `${d4Svg}<span>${d4Meta.short}</span>`;
+      brushD4El.title = d4Meta.label;
+    }
     if (brushBadgeEl) brushBadgeEl.textContent = `${pat.rows}×${pat.cols}`;
   }
 
@@ -4162,8 +4250,8 @@ function updateHoverStatusText() {
   el.innerHTML =
     `Bloco <strong>[L${hit.row + 1}, C${hit.col + 1}]</strong> • ` +
     `Órbita <strong>#${block.orbitId}</strong> • ` +
-    `Giro/Espelho: <strong>${d4Meta.label} (${d4Meta.arrow})</strong> • ` +
-    `Subtile [${hit.subRow + 1},${hit.subCol + 1}]: <strong>#${subCell ? subCell.tileId : '-'} ${tileName}</strong>${freezeBadge}`;
+    `Giro/Espelho: <strong>${d4Meta.label} (${d4Meta.short})</strong> • ` +
+    `Peça [${hit.subRow + 1},${hit.subCol + 1}]: <strong>#${subCell ? subCell.tileId : '-'} ${tileName}</strong>${freezeBadge}`;
 }
 
 function updateStatusBar() {
@@ -4180,18 +4268,43 @@ function updateStatusBar() {
   }
 
   if (artEl) {
-    artEl.textContent = `${StudioState.width} × ${StudioState.height} px (${StudioState.zoomPercent}%)`;
+    artEl.textContent = `${StudioState.width} × ${StudioState.height} px`;
   }
   if (gridEl && StudioState.mosaicData) {
     const totalBlocks = StudioState.rows * StudioState.cols;
     const subPerBlock = (StudioState.subdivision * 2) ** 2;
-    gridEl.textContent = `Grade ${StudioState.rows}×${StudioState.cols} (${totalBlocks} blocos • ${StudioState.mosaicData.totalOrbits} órbitas • ${totalBlocks * subPerBlock} subtiles)`;
+    gridEl.textContent = `Grade ${StudioState.rows}×${StudioState.cols} · ${StudioState.mosaicData.totalOrbits} órbitas · ${totalBlocks * subPerBlock} peças`;
   }
 }
 
 // ============================================================================
 // UI Initialization & Event Binding
 // ============================================================================
+
+function syncInspectDocumentBar(skipEl = null) {
+  const setTop = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && el !== skipEl) el.value = v;
+  };
+  setTop('topCanvasW', StudioState.width);
+  setTop('topCanvasH', StudioState.height);
+  setTop('topGridRows', StudioState.rows);
+  setTop('topGridCols', StudioState.cols);
+  setTop('topSubdivision', StudioState.subdivision * 2);
+  setTop('topGridMargin', StudioState.margin);
+  setTop('topPadding', Math.round(StudioState.paddingRatio * 100));
+
+  const syncLockBtn = (id, locked) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const on = Boolean(locked);
+    btn.classList.toggle('locked', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.innerHTML = on ? LOCK_ICON_SVG : UNLOCK_ICON_SVG;
+  };
+  syncLockBtn('topBtnLockCanvasRatio', StudioState.lockCanvasRatio);
+  syncLockBtn('topBtnLockGridRatio', StudioState.lockGridRatio);
+}
 
 function syncAllInputsFromState() {
   const setVal = (id, v) => {
@@ -4223,6 +4336,7 @@ function syncAllInputsFromState() {
     btnLockGrid.classList.toggle('locked', Boolean(StudioState.lockGridRatio));
     btnLockGrid.innerHTML = StudioState.lockGridRatio ? LOCK_ICON_SVG : UNLOCK_ICON_SVG;
   }
+  if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar();
 }
 
 function initStudioUI() {
@@ -4279,6 +4393,7 @@ function initStudioUI() {
     StudioState.height = Math.max(100, Math.min(4096, Math.round(newH)));
     if (wInput) wInput.value = StudioState.width;
     if (hInput) hInput.value = StudioState.height;
+    if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar();
     applyZoomTransform();
     renderSupertileBuilderCanvas();
     commitDocumentEdit();
@@ -4308,6 +4423,7 @@ function initStudioUI() {
     StudioState.canvasRatio = StudioState.width / Math.max(1, StudioState.height);
     btnLockCanvas.classList.toggle('locked', StudioState.lockCanvasRatio);
     btnLockCanvas.innerHTML = StudioState.lockCanvasRatio ? LOCK_ICON_SVG : UNLOCK_ICON_SVG;
+    if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar();
   });
 
   btnFitCanvasToGrid?.addEventListener('click', () => {
@@ -4326,25 +4442,25 @@ function initStudioUI() {
   const btnSquareGrid = document.getElementById('btnSquareGrid');
   const marginInput = document.getElementById('gridMargin');
 
-  const applyGridDimensions = (r, c) => {
+  const applyGridDimensions = (r, c, trigger) => {
     requestTopologyChange({ rows: Math.max(1, Math.min(32, Math.round(r))),
-      cols: Math.max(1, Math.min(32, Math.round(c))) });
+      cols: Math.max(1, Math.min(32, Math.round(c))) }, trigger);
   };
 
   rowsInput?.addEventListener('change', () => {
     const val = parseInt(rowsInput.value, 10) || StudioState.rows;
     const nextC = StudioState.lockGridRatio ? Math.max(1, Math.round(val * StudioState.gridRatio)) : StudioState.cols;
-    applyGridDimensions(val, nextC);
+    applyGridDimensions(val, nextC, rowsInput);
   });
 
   colsInput?.addEventListener('change', () => {
     const val = parseInt(colsInput.value, 10) || StudioState.cols;
     const nextR = StudioState.lockGridRatio ? Math.max(1, Math.round(val / StudioState.gridRatio)) : StudioState.rows;
-    applyGridDimensions(nextR, val);
+    applyGridDimensions(nextR, val, colsInput);
   });
 
   btnSwapGrid?.addEventListener('click', () => {
-    applyGridDimensions(StudioState.cols, StudioState.rows);
+    applyGridDimensions(StudioState.cols, StudioState.rows, btnSwapGrid);
     if (StudioState.lockGridRatio) {
       StudioState.gridRatio = StudioState.cols / StudioState.rows;
     }
@@ -4355,13 +4471,14 @@ function initStudioUI() {
     StudioState.gridRatio = StudioState.cols / Math.max(1, StudioState.rows);
     btnLockGrid.classList.toggle('locked', StudioState.lockGridRatio);
     btnLockGrid.innerHTML = StudioState.lockGridRatio ? LOCK_ICON_SVG : UNLOCK_ICON_SVG;
+    if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar();
   });
 
   btnSquareGrid?.addEventListener('click', () => {
     const drawW = Math.max(1, StudioState.width - StudioState.margin * 2);
     const drawH = Math.max(1, StudioState.height - StudioState.margin * 2);
     const nextCols = Math.max(1, Math.round(StudioState.rows * (drawW / drawH)));
-    applyGridDimensions(StudioState.rows, nextCols);
+    applyGridDimensions(StudioState.rows, nextCols, btnSquareGrid);
   });
 
   document.getElementById('btnMakeGridEqual')?.addEventListener('click', () => {
@@ -4372,8 +4489,54 @@ function initStudioUI() {
   marginInput?.addEventListener('input', () => {
     beginDocumentEdit(marginInput.id);
     StudioState.margin = Math.max(0, parseInt(marginInput.value, 10) || 0);
+    if (typeof syncInspectDocumentBar === 'function') syncInspectDocumentBar(marginInput);
     saveScheduler.schedule();
     redraw();
+  });
+
+  // --- Contextual Top Document Strip (Inspect Tool) ---
+  const topWInput = document.getElementById('topCanvasW');
+  const topHInput = document.getElementById('topCanvasH');
+  const topRowsInput = document.getElementById('topGridRows');
+  const topColsInput = document.getElementById('topGridCols');
+  const topSubdivisionInput = document.getElementById('topSubdivision');
+  const topMarginInput = document.getElementById('topGridMargin');
+
+  topWInput?.addEventListener('change', () => {
+    const val = parseInt(topWInput.value, 10) || StudioState.width;
+    const nextH = StudioState.lockCanvasRatio ? Math.round(val / StudioState.canvasRatio) : StudioState.height;
+    applyCanvasDimensions(val, nextH);
+  });
+  topHInput?.addEventListener('change', () => {
+    const val = parseInt(topHInput.value, 10) || StudioState.height;
+    const nextW = StudioState.lockCanvasRatio ? Math.round(val * StudioState.canvasRatio) : StudioState.width;
+    applyCanvasDimensions(nextW, val);
+  });
+  topRowsInput?.addEventListener('change', () => {
+    const val = parseInt(topRowsInput.value, 10) || StudioState.rows;
+    const nextC = StudioState.lockGridRatio ? Math.max(1, Math.round(val * StudioState.gridRatio)) : StudioState.cols;
+    applyGridDimensions(val, nextC, topRowsInput);
+  });
+  topColsInput?.addEventListener('change', () => {
+    const val = parseInt(topColsInput.value, 10) || StudioState.cols;
+    const nextR = StudioState.lockGridRatio ? Math.max(1, Math.round(val / StudioState.gridRatio)) : StudioState.rows;
+    applyGridDimensions(nextR, val, topColsInput);
+  });
+  topSubdivisionInput?.addEventListener('change', () => {
+    const value = Math.max(1, Math.min(4, Math.round(Number(topSubdivisionInput.value) / 2)));
+    requestTopologyChange({ subdivision: value }, topSubdivisionInput);
+  });
+  topMarginInput?.addEventListener('input', () => {
+    beginDocumentEdit(topMarginInput.id);
+    StudioState.margin = Math.max(0, parseInt(topMarginInput.value, 10) || 0);
+    if (marginInput) marginInput.value = StudioState.margin;
+    saveScheduler.schedule();
+    redraw();
+  });
+  document.querySelectorAll('#ctxInspect [data-doc-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById(btn.dataset.docAction)?.click();
+    });
   });
 
   // --- Custom Stepper Buttons (▴ / ▾) for Top-Bar Number Inputs ---
@@ -4492,17 +4655,21 @@ function initStudioUI() {
   });
 
   const paddingInput = document.getElementById('paddingInput');
-  const applyPaddingValue = (raw) => {
-    beginDocumentEdit(paddingInput.id);
+  const topPaddingInput = document.getElementById('topPadding');
+  const applyPaddingValue = (raw, sourceEl = paddingInput) => {
+    beginDocumentEdit((sourceEl && sourceEl.id) || (paddingInput && paddingInput.id) || 'paddingInput');
     const pct = Math.max(0, Math.min(25, parseInt(raw, 10) || 0));
     StudioState.paddingRatio = pct / 100;
     if (paddingInput && String(paddingInput.value) !== String(pct)) paddingInput.value = pct;
+    if (topPaddingInput && String(topPaddingInput.value) !== String(pct)) topPaddingInput.value = pct;
     renderSupertileBuilderCanvas();
     saveScheduler.schedule();
     redraw();
   };
-  paddingInput?.addEventListener('input', () => applyPaddingValue(paddingInput.value));
-  paddingInput?.addEventListener('change', () => applyPaddingValue(paddingInput.value));
+  paddingInput?.addEventListener('input', () => applyPaddingValue(paddingInput.value, paddingInput));
+  paddingInput?.addEventListener('change', () => applyPaddingValue(paddingInput.value, paddingInput));
+  topPaddingInput?.addEventListener('input', () => applyPaddingValue(topPaddingInput.value, topPaddingInput));
+  topPaddingInput?.addEventListener('change', () => applyPaddingValue(topPaddingInput.value, topPaddingInput));
 
   // --- Spout output ---
   const spoutToggle = document.getElementById('spoutToggle');
@@ -4545,7 +4712,7 @@ function initStudioUI() {
     redraw();
   });
   document.getElementById('btnSwapColors')?.addEventListener('click', () => runMosaicCommand('swap'));
-  [marginInput, paddingInput, fgPicker, bgPicker].forEach(bindDocumentEditField);
+  [marginInput, topMarginInput, paddingInput, topPaddingInput, fgPicker, bgPicker].forEach(bindDocumentEditField);
 
   // --- Swatches Bulk Controls ---
   document.getElementById('tileSearchInput')?.addEventListener('input', (e) => {
@@ -4599,6 +4766,7 @@ function initStudioUI() {
     studioState: StudioState,
     redraw: () => redraw(),
     showToast: showEditorToast,
+    fitArtboardToWindow,
     selectBrushTile,
     setActiveTool,
     regenerateMosaic,
@@ -4716,7 +4884,7 @@ function initStudioUI() {
       const blocks = snappedDim / N;
       showEditorToast(`Ajuste ao Bloco: Ativado • Pincel ${blocks}×${blocks} blocos (Ctrl+U)`);
     } else {
-      showEditorToast(`Ajuste ao Bloco: Desativado • Modo Subtile Livre (Ctrl+U)`);
+      showEditorToast(`Ajuste ao Bloco: Desativado • Modo Peça Livre (Ctrl+U)`);
       syncEditWorkspaceUI();
       redraw();
     }
@@ -4901,7 +5069,7 @@ function initStudioUI() {
       btnToggleDock.setAttribute('aria-label', isCollapsed ? 'Expandir Painel Lateral' : 'Recolher Painel Lateral');
       const iconSpan = btnToggleDock.querySelector('.dock-toggle-icon');
       if (iconSpan) {
-        // The arrow points where the panel goes: » to collapse, « to bring it back.
+        // The chevron points where the panel goes: right to collapse, left to bring it back.
         iconSpan.innerHTML = window.UiFormat.icon(isCollapsed ? 'left' : 'right');
       }
     }
@@ -4934,11 +5102,20 @@ function initStudioUI() {
     let fitFrame = null;
     new ResizeObserver(entries => {
       const bounds = entries[0]?.contentRect;
-      if (StudioState.zoomMode !== 'fit' || !bounds?.width || !bounds?.height) return;
+      if (!bounds?.width || !bounds?.height) return;
+      const shouldFitTiles = StudioState.studioMode === 'tiles' && StudioState.zoomMode === '100' && (
+        (StudioState.width || 600) > bounds.width - 24 ||
+        (StudioState.height || 600) > bounds.height - 24
+      );
+      if (StudioState.zoomMode !== 'fit' && !shouldFitTiles) {
+        applyPanTransform();
+        return;
+      }
       if (fitFrame !== null) cancelAnimationFrame(fitFrame);
       fitFrame = requestAnimationFrame(() => {
         fitFrame = null;
-        if (StudioState.zoomMode === 'fit') fitArtboardToWindow();
+        if (StudioState.zoomMode === 'fit' || shouldFitTiles) fitArtboardToWindow();
+        else applyPanTransform();
       });
     }).observe(workspacePasteboard);
   }
@@ -4971,8 +5148,12 @@ function initStudioUI() {
     // 2. Vertical Pan with Alt:
     if (e.altKey) {
       e.preventDefault();
-      const dy = e.deltaY;
-      StudioState.panOffsetY = (StudioState.panOffsetY || 0) - dy;
+      const bounds = getViewportPanBounds();
+      if (!bounds.canPanY) {
+        applyPanTransform();
+        return;
+      }
+      StudioState.panOffsetY = (StudioState.panOffsetY || 0) - e.deltaY;
       applyPanTransform();
       return;
     }
@@ -4980,10 +5161,15 @@ function initStudioUI() {
     // 3. Horizontal Pan with Shift, or 2D Pan when Space is held or in Pan tool:
     if (e.shiftKey || StudioState.isSpaceDown || StudioState.activeTool === 'pan') {
       e.preventDefault();
+      const bounds = getViewportPanBounds();
+      if (!bounds.canPan) {
+        applyPanTransform();
+        return;
+      }
       const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
       const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
-      StudioState.panOffsetX = (StudioState.panOffsetX || 0) - dx;
-      StudioState.panOffsetY = (StudioState.panOffsetY || 0) - dy;
+      if (bounds.canPanX) StudioState.panOffsetX = (StudioState.panOffsetX || 0) - dx;
+      if (bounds.canPanY) StudioState.panOffsetY = (StudioState.panOffsetY || 0) - dy;
       applyPanTransform();
       return;
     }
@@ -5009,10 +5195,15 @@ function initStudioUI() {
       return;
     }
 
-    // 5. Non-edit tools (inspect): plain wheel pans the canvas in 2D
+    // 5. Non-edit tools (inspect): plain wheel pans the canvas in 2D when oversized
     e.preventDefault();
-    StudioState.panOffsetX = (StudioState.panOffsetX || 0) - e.deltaX;
-    StudioState.panOffsetY = (StudioState.panOffsetY || 0) - e.deltaY;
+    const bounds = getViewportPanBounds();
+    if (!bounds.canPan) {
+      applyPanTransform();
+      return;
+    }
+    if (bounds.canPanX) StudioState.panOffsetX = (StudioState.panOffsetX || 0) - e.deltaX;
+    if (bounds.canPanY) StudioState.panOffsetY = (StudioState.panOffsetY || 0) - e.deltaY;
     applyPanTransform();
   }, { passive: false });
 
@@ -5024,6 +5215,10 @@ function initStudioUI() {
       return;
     }
     if (StudioState.activeTool === 'pan' || StudioState.isSpaceDown || e.button === 1) {
+      if (!getViewportPanBounds().canPan) {
+        e.preventDefault();
+        return;
+      }
       StudioState.isPanning = true;
       StudioState.panStartX = e.clientX;
       StudioState.panStartY = e.clientY;
@@ -5180,7 +5375,7 @@ function initStudioUI() {
           const blocks = snappedDim / N;
           showEditorToast(`Ajuste ao Bloco: Ativado • Pincel ${blocks}×${blocks} blocos (Ctrl+U)`);
         } else {
-          showEditorToast(`Ajuste ao Bloco: Desativado • Modo Subtile Livre (Ctrl+U)`);
+          showEditorToast(`Ajuste ao Bloco: Desativado • Modo Peça Livre (Ctrl+U)`);
           syncEditWorkspaceUI();
           redraw();
         }
@@ -5194,7 +5389,8 @@ function initStudioUI() {
       cancelToolGesture();
       StudioState.isSpaceDown = true;
       syncCanvasCursor();
-      pasteboard?.classList.add('panning');
+      const panBounds = getViewportPanBounds();
+      pasteboard?.classList.toggle('panning', !panBounds.measured || panBounds.canPan);
       e.preventDefault();
       return;
     }
@@ -5333,6 +5529,7 @@ if (typeof window.addEventListener === 'function') {
 
 // Expose StudioState and viewport helpers to window for inspection and integration tests
 window.StudioState = StudioState;
+window.getViewportPanBounds = getViewportPanBounds;
 window.applyPanTransform = applyPanTransform;
 window.applyZoomTransform = applyZoomTransform;
 window.fitArtboardToWindow = fitArtboardToWindow;
