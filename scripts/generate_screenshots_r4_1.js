@@ -180,7 +180,7 @@ async function main() {
   await new Promise(r => setTimeout(r, 600));
   results.push(await captureScreenshot('freeze_gerador_status_1440x900.png'));
 
-  // Capture 3: Freeze rail active with Unfreeze (☀ Descongelar) mode selected in Editor
+  // Capture 3: Freeze rail active with Unfreeze (Descongelar) mode selected in Editor
   console.log('Setting up Unfreeze mode in Editor...');
   await evaluate(`(() => {
     const freezeTool = document.getElementById('toolFreeze');

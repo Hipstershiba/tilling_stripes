@@ -1,5 +1,6 @@
 /** Accessible field names, numeric drafts and search feedback. No document state lives here. */
 (function (root) {
+  const iconHtml = (name, size) => (root && root.UiFormat && typeof root.UiFormat.icon === 'function' ? root.UiFormat.icon(name, size) : '');
   const integerIds = new Set(['canvasW', 'canvasH', 'gridRows', 'gridCols', 'gridMargin', 'paddingInput', 'seedInput', 'brushEditorRows', 'brushEditorCols', 'topBrushRows', 'topBrushCols']);
   const propertyNames = {x: 'Posição X', y: 'Posição Y', cx: 'Centro X', cy: 'Centro Y',
     w: 'Largura', h: 'Altura', width: 'Largura', height: 'Altura', rx: 'Raio horizontal', ry: 'Raio vertical',
@@ -31,9 +32,10 @@
       if (field.type === 'number' && !group.querySelector('.property-steppers')) {
         const buttons = field.ownerDocument.createElement('span');
         buttons.className = 'property-steppers';
-        for (const [direction, symbol, verb] of [[1, '+', 'Aumentar'], [-1, '−', 'Diminuir']]) {
+        for (const [direction, iconName, verb] of [[-1, 'minus', 'Diminuir'], [1, 'plus', 'Aumentar']]) {
           const button = field.ownerDocument.createElement('button');
-          button.type = 'button'; button.textContent = symbol;
+          button.type = 'button';
+          button.innerHTML = iconHtml(iconName, 12);
           button.title = `${verb} ${name}`; button.setAttribute('aria-label', button.title);
           button.disabled = field.disabled;
           button.addEventListener('click', event => {
@@ -60,7 +62,7 @@
     doc.body.appendChild(notices);
     doc.querySelectorAll('#right-dock .notice-banner, #utility-rail .notice-banner').forEach(notice => notices.appendChild(notice));
     const expand = doc.getElementById('btnOpenBrushPreview');
-    if (expand) expand.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5M3 3l6 6m12-6-6 6m6 12-6-6M3 21l6-6"/></svg>';
+    if (expand) expand.innerHTML = iconHtml('expand', 16);
     const variants = doc.getElementById('panel-tile-d4-live');
     const dock = doc.getElementById('right-dock');
     if (variants && dock) {
@@ -68,42 +70,73 @@
       rail.setAttribute('aria-label', 'Painéis de peças');
       const toggle = doc.createElement('button'); toggle.type = 'button'; toggle.className = 'rail-utility-btn';
       toggle.title = 'Variantes D4'; toggle.setAttribute('aria-label', 'Variantes D4');
-      toggle.setAttribute('aria-expanded', 'false'); toggle.textContent = 'D4';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.innerHTML = iconHtml('d4Variants', 18);
       const flyout = doc.createElement('div'); flyout.id = 'piecesVariantsFlyout'; flyout.hidden = true;
       flyout.appendChild(variants); rail.append(toggle, flyout); dock.before(rail);
-      toggle.addEventListener('click', () => { flyout.hidden = !flyout.hidden; toggle.setAttribute('aria-expanded', String(!flyout.hidden)); });
+      const setOpen = (open) => { flyout.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); };
+      toggle.addEventListener('click', () => setOpen(flyout.hidden));
+      doc.getElementById('btnCloseD4Flyout')?.addEventListener('click', () => { setOpen(false); toggle.focus(); });
     }
     const rows = doc.getElementById('topBrushRows'), cols = doc.getElementById('topBrushCols');
     if (rows && cols) {
-      let ratio = 1, locked = false;
+      let ratio = 1, locked = false, syncingBrushRatio = false;
       const lock = doc.createElement('button'); lock.type = 'button'; lock.id = 'brushRatioLock';
       lock.className = 'mini-btn'; lock.title = 'Manter proporção do pincel'; lock.setAttribute('aria-label', lock.title); lock.setAttribute('aria-pressed', 'false');
-      lock.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+      lock.innerHTML = iconHtml('unlock', 14);
       rows.closest('.top-pattern-fields').appendChild(lock);
-      lock.addEventListener('click', () => { locked = !locked; ratio = Number(rows.value) / Number(cols.value); lock.setAttribute('aria-pressed', String(locked)); });
-      doc.addEventListener('change', e => {
-        if (!locked || ![rows, cols].includes(e.target)) return;
-        if (e.target === rows) cols.value = Math.max(1, Math.round(Number(rows.value) / ratio));
-        else rows.value = Math.max(1, Math.round(Number(cols.value) * ratio));
-      }, true);
+      lock.addEventListener('click', () => {
+        locked = !locked;
+        const rVal = Math.max(1, Number(rows.value) || 1);
+        const cVal = Math.max(1, Number(cols.value) || 1);
+        ratio = rVal / cVal;
+        lock.setAttribute('aria-pressed', String(locked));
+        lock.innerHTML = iconHtml(locked ? 'lock' : 'unlock', 14);
+      });
+      const syncCoupledDimension = e => {
+        if (!locked || syncingBrushRatio || ![rows, cols].includes(e.target)) return;
+        const source = e.target;
+        const target = source === rows ? cols : rows;
+        const sourceVal = Number(source.value);
+        if (!Number.isFinite(sourceVal) || sourceVal < 1) return;
+        const minVal = Number(target.min || 1);
+        const maxVal = target.max !== '' && Number.isFinite(Number(target.max)) ? Number(target.max) : Infinity;
+        const computed = source === rows ? Math.round(sourceVal / ratio) : Math.round(sourceVal * ratio);
+        const clamped = String(Math.max(minVal, Math.min(maxVal, computed)));
+        if (target.value === clamped) return;
+        syncingBrushRatio = true;
+        try {
+          target.value = clamped;
+          target.dispatchEvent(new Event('input', {bubbles: true}));
+          target.dispatchEvent(new Event('change', {bubbles: true}));
+        } finally {
+          syncingBrushRatio = false;
+        }
+      };
+      doc.addEventListener('input', syncCoupledDimension, true);
+      doc.addEventListener('change', syncCoupledDimension, true);
     }
     const toolbar = doc.getElementById('left-toolbar');
     if (toolbar) {
       const toggle = doc.createElement('button'); toggle.type = 'button'; toggle.id = 'toggleToolbarColumns';
       toggle.title = 'Alternar uma ou duas colunas'; toggle.setAttribute('aria-label', toggle.title); toggle.setAttribute('aria-pressed', 'false');
-      toggle.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+      toggle.innerHTML = iconHtml('columnsToggle', 14);
       toolbar.prepend(toggle);
       toggle.addEventListener('click', () => { const narrow = doc.body.classList.toggle('toolbar-single-column'); toggle.setAttribute('aria-pressed', String(narrow)); });
     }
-    const variety = doc.querySelector('.edge-variability-control');
-    const varietyIcon = variety?.querySelector('.edge-variability-icon');
-    if (varietyIcon) variety.before(varietyIcon);
     const gridSelect = doc.getElementById('tileGridDivSelect');
     if (gridSelect) {
       const trigger = doc.createElement('button'); trigger.type = 'button'; trigger.className = 'tool-btn grid-choice-trigger';
       trigger.title = gridSelect.title; trigger.setAttribute('aria-label', gridSelect.getAttribute('aria-label') || gridSelect.title); trigger.setAttribute('aria-expanded', 'false');
       const menu = doc.createElement('div'); menu.id = 'gridChoiceMenu'; menu.hidden = true; menu.setAttribute('role', 'menu'); doc.body.appendChild(menu);
-      const sync = () => { trigger.textContent = gridSelect.selectedOptions[0]?.textContent || 'Off'; };
+      const sync = () => {
+        const valueSpan = doc.createElement('span');
+        valueSpan.className = 'grid-choice-value';
+        valueSpan.textContent = gridSelect.selectedOptions[0]?.textContent || 'Off';
+        trigger.replaceChildren(valueSpan);
+        const chevron = iconHtml('chevronDown', 12);
+        if (chevron) trigger.insertAdjacentHTML('beforeend', chevron);
+      };
       gridSelect.before(trigger); gridSelect.style.display = 'none'; sync();
       gridSelect.addEventListener('change', sync);
       trigger.addEventListener('click', () => {
@@ -115,7 +148,14 @@
           item.setAttribute('role', 'menuitemradio'); item.setAttribute('aria-checked', String(option.selected));
           item.addEventListener('click', () => { gridSelect.value = option.value; gridSelect.dispatchEvent(new Event('change', {bubbles:true})); sync(); menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); trigger.focus(); }); menu.appendChild(item);
         }
-        const rect = trigger.getBoundingClientRect(); menu.style.left = (rect.right + 8) + 'px'; menu.style.top = Math.max(8, Math.min(rect.top, innerHeight - 260)) + 'px';
+        const rect = trigger.getBoundingClientRect();
+        if (rect.top < 120) {
+          menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - 116)) + 'px';
+          menu.style.top = (rect.bottom + 6) + 'px';
+        } else {
+          menu.style.left = (rect.right + 8) + 'px';
+          menu.style.top = Math.max(8, Math.min(rect.top, innerHeight - 260)) + 'px';
+        }
       });
       doc.addEventListener('click', e => { if (!menu.contains(e.target) && !trigger.contains(e.target)) { menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); } });
       trigger.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); } });
@@ -185,7 +225,7 @@
       const field = doc.getElementById(id), target = doc.getElementById(targetId); if (!field || !target) continue;
       const wrapper = doc.createElement('div'); wrapper.className = 'field-search'; field.before(wrapper); wrapper.appendChild(field);
       const clearButton = doc.createElement('button'); clearButton.type = 'button'; clearButton.className = 'search-clear';
-      clearButton.textContent = '×'; clearButton.title = 'Limpar busca'; clearButton.setAttribute('aria-label', field.getAttribute('aria-label').replace(/^Buscar /, 'Limpar busca de ')); wrapper.appendChild(clearButton);
+      clearButton.innerHTML = iconHtml('close', 12); clearButton.title = 'Limpar busca'; clearButton.setAttribute('aria-label', field.getAttribute('aria-label').replace(/^Buscar /, 'Limpar busca de ')); wrapper.appendChild(clearButton);
       const count = doc.createElement('span'); count.id = `${id}-results`; count.className = 'search-results'; count.setAttribute('role', 'status'); count.setAttribute('aria-live', 'polite'); wrapper.appendChild(count);
       field.setAttribute('aria-describedby', count.id);
       function update() {

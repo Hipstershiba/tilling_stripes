@@ -420,7 +420,7 @@
       }
       let customGrp = docCopy.groups.find((g) => !g.builtIn);
       if (!customGrp) {
-        customGrp = { id: 'grp-custom', name: 'Meus Subtiles', builtIn: false };
+        customGrp = { id: 'grp-custom', name: 'Minhas Peças', builtIn: false };
         const voidIdx = docCopy.groups.findIndex((g) => g.id === 'grp-void');
         if (voidIdx >= 0) docCopy.groups.splice(voidIdx, 0, customGrp);
         else docCopy.groups.push(customGrp);

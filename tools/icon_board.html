@@ -30,16 +30,19 @@
 <script src="../core/ui_format.js"></script>
 <script>
   const groups = {
-    'Comandos': ['plus','minus','close','chevronUp','chevronDown','chevronLeft','chevronRight','up','down','left','right','undo','redo','swap','cycle','reset','rotate','fit','expand','info'],
-    'Objetos e estados': ['copy','edit','trash','lock','unlock','eye','eyeOff','isolate','locate','capture','all','none','invert','fill','toFront','toBack','dice','random','equalize'],
+    'Comandos': ['plus','minus','close','check','dash','dragGrip','columnsToggle','chevronUp','chevronDown','chevronLeft','chevronRight','up','down','left','right','undo','redo','history','swap','cycle','reset','rotate','rotateCCW','nodePlus','fit','expand','info'],
+    'Objetos e estados': ['copy','edit','rename','openInStudio','trash','lock','unlock','eye','eyeOff','isolate','locate','capture','all','none','invert','fill','toFront','toBack','dice','random','equalize'],
     'Ferramentas': ['cursor','cursorFilled','pen','selectRect','selectBrush','brush','erase','stamp','snowflake','hand','zoom','snap','clip'],
-    'Formas e alinhamento': ['shapeRect','shapeEllipse','shapePolygon','shapeTriangle','shapeArc','shapeLine','curve','alignLeft','alignCenterX','alignRight','alignTop','alignCenterY','alignBottom'],
-    'Espelho e D4': ['flipX','flipY','mirror','symmetry','mandala','kaleidoscope','bilateral','sync','scopeCanvas','scopeOrbit','scopeBlock','scopeAll','scopeSingle','scopeSame'],
-    'Guias, painéis e biblioteca': ['axes','grid','blocks','pieces','ports','padding','orbits','tiles','layers','sliders','folder','folderPlus','book','user','file','import','export'],
+    'Formas e alinhamento': ['shapeRect','shapeEllipse','shapePolygon','shapeTriangle','shapeArc','shapeLine','curve','presetStripeH','presetStripeV','presetArcTL','presetPieTL','distributeH','distributeV','pathClosed','pathOpen','convertToPath','alignLeft','alignCenterX','alignRight','alignTop','alignCenterY','alignBottom'],
+    'Espelho e D4': ['flipX','flipY','mirror','symmetry','d4Variants','d4Id','d4R90','d4R180','d4R270','d4Mx','d4My','d4Md','d4Mad','mandala','kaleidoscope','bilateral','sync','scopeCanvas','scopeOrbit','scopeBlock','scopeAll','scopeSingle','scopeSame'],
+    'Guias, painéis e biblioteca': ['axes','grid','blocks','pieces','ports','padding','orbits','tiles','layers','sliders','edgeJoin','variability','folder','folderPlus','book','user','file','import','export','exportSvg','exportJson','exportGroups'],
     'Booleanas': ['unite','subtract','intersect','exclude']
   };
   const board = document.getElementById('board');
   const fmt = window.UiFormat;
+  const categorized = new Set(Object.values(groups).flat());
+  const extra = fmt.iconNames().filter((name) => !categorized.has(name));
+  if (extra.length > 0) groups['Outros'] = extra;
   for (const [title, names] of Object.entries(groups)) {
     const h = document.createElement('h2'); h.textContent = title; board.appendChild(h);
     const grid = document.createElement('div'); grid.className = 'grid';

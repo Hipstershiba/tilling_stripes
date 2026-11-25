@@ -14,14 +14,14 @@ const C4_RESOLUTION_ORDER = ['id', 'r90', 'r180', 'r270'];
 const D2_RESOLUTION_ORDER = ['id', 'mx', 'my', 'r180'];
 
 const D4_METADATA = {
-  id:   { label: '0° (Original)',       short: 'ID',   arrow: '↑', swapsAxes: false },
-  r90:  { label: '90° Horário',         short: 'R90',  arrow: '→', swapsAxes: true  },
-  r180: { label: '180° Rotação',        short: 'R180', arrow: '↓', swapsAxes: false },
-  r270: { label: '270° Horário',        short: 'R270', arrow: '←', swapsAxes: true  },
-  mx:   { label: 'Espelho Horizontal',  short: 'MX',   arrow: '⇄', swapsAxes: false },
-  my:   { label: 'Espelho Vertical',    short: 'MY',   arrow: '⇅', swapsAxes: false },
-  md:   { label: 'Espelho Diagonal \\', short: 'MD',   arrow: '⤡', swapsAxes: true  },
-  mad:  { label: 'Espelho Diagonal /',  short: 'MAD',  arrow: '⤢', swapsAxes: true  }
+  id:   { label: '0° (Original)',       short: 'ID',   arrow: '0°',   icon: 'd4Id',   swapsAxes: false },
+  r90:  { label: '90° Horário',         short: 'R90',  arrow: '90°',  icon: 'd4R90',  swapsAxes: true  },
+  r180: { label: '180° Rotação',        short: 'R180', arrow: '180°', icon: 'd4R180', swapsAxes: false },
+  r270: { label: '270° Horário',        short: 'R270', arrow: '270°', icon: 'd4R270', swapsAxes: true  },
+  mx:   { label: 'Espelho Horizontal',  short: 'MX',   arrow: 'H',    icon: 'd4Mx',   swapsAxes: false },
+  my:   { label: 'Espelho Vertical',    short: 'MY',   arrow: 'V',    icon: 'd4My',   swapsAxes: false },
+  md:   { label: 'Espelho Diagonal \\', short: 'MD',   arrow: 'D\\',  icon: 'd4Md',   swapsAxes: true  },
+  mad:  { label: 'Espelho Diagonal /',  short: 'MAD',  arrow: 'D/',   icon: 'd4Mad',  swapsAxes: true  }
 };
 
 const SYMMETRY_MODES = {

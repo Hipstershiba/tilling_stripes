@@ -150,7 +150,7 @@
           seenGroupIds.add('grp-custom');
           // Insert custom group right before grp-void for clean visual hierarchy
           const voidIdx = sanitizedGroups.findIndex((g) => g.id === 'grp-void');
-          const customGrp = { id: 'grp-custom', name: 'Meus Subtiles', builtIn: false };
+          const customGrp = { id: 'grp-custom', name: 'Minhas Peças', builtIn: false };
           if (voidIdx >= 0) sanitizedGroups.splice(voidIdx, 0, customGrp);
           else sanitizedGroups.push(customGrp);
         }
@@ -177,7 +177,7 @@
     });
 
     for (const cf of customFamilies) {
-      cf.group = groupNameById.get(cf.groupId) || 'Meus Subtiles';
+      cf.group = groupNameById.get(cf.groupId) || 'Minhas Peças';
     }
 
     return {
@@ -207,7 +207,7 @@
     for (let fIdx = 0; fIdx < doc.families.length; fIdx++) {
       const fam = doc.families[fIdx];
       const grp = groupById.get(fam.groupId);
-      const groupName = grp ? grp.name : (fam.group || 'Meus Subtiles');
+      const groupName = grp ? grp.name : (fam.group || 'Minhas Peças');
 
       let orbitInfo;
       let renderReps;

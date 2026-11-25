@@ -57,6 +57,10 @@
     undo: '<path d="M8 4 3 9l5 5"/><path d="M3 9h11.5a5.25 5.25 0 0 1 0 10.5H9"/>',
     redo: '<path d="m16 4 5 5-5 5"/><path d="M21 9H9.5a5.25 5.25 0 0 0 0 10.5H15"/>',
     history: '<path d="M3 12a9 9 0 1 0 2.7-6.4L3 8"/><path d="M3 3.5V8h4.5"/><path d="M12 7.5V12l3 2"/>',
+    check: '<path d="m5 12.5 4.5 4.5 9.5-10"/>',
+    dash: '<path d="M7 12h10"/>',
+    dragGrip: '<circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"/>',
+    columnsToggle: '<rect x="3.5" y="4" width="6.5" height="16" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="16" rx="1.2"/><path d="M5.5 8h2.5M5.5 12h2.5M15.5 8h2.5M15.5 12h2.5"/>',
     swap: '<path d="M3.5 8h17M15.5 3.5 20 8l-4.5 4.5"/><path d="M20.5 16h-17M8.5 11.5 4 16l4.5 4.5"/>',
     cycle: '<path d="M3.5 8.5A8.5 8.5 0 0 1 18 5.5"/><path d="M18 1.5v4.5h-4.5"/><path d="M20.5 15.5A8.5 8.5 0 0 1 6 18.5"/><path d="M6 22.5v-4.5h4.5"/>',
     reset: '<path d="M3 12a9 9 0 1 0 3.1-6.8L3 8"/><path d="M3 3.5V8h4.5"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
@@ -70,6 +74,8 @@
     // -- Objetos e estados ----------------------------------------------------
     copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M16 8.5v-2a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2.5"/>',
     edit: '<path d="M4 20l4.5-1L20 7.5 16.5 4 5 15.5z"/><path d="m14.5 6 3.5 3.5"/>',
+    rename: '<rect x="3.5" y="7" width="17" height="10" rx="2"/><path d="M12 4.5v15M9.5 4.5h5M9.5 19.5h5M6.5 12h2"/>',
+    openInStudio: '<path d="M14 4h6v6"/><path d="m10 14 10-10"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
     trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7"/><path d="M10 11v5.5M14 11v5.5"/>',
     lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V6.5a4 4 0 0 1 8 0V10"/><path d="M12 14.5v2"/>',
     unlock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V6.5a4 4 0 0 1 7.6-1.8"/>',
@@ -82,8 +88,8 @@
     none: '<path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8M3 16v3.5A1.5 1.5 0 0 0 4.5 21H8M16 21h3.5a1.5 1.5 0 0 0 1.5-1.5V16"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/>',
     invert: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
     fill: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 13h18v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="currentColor" stroke="none"/>',
-    toFront: '<path d="M4 3.5h16"/><path d="M12 21V8"/><path d="m6 14 6-6 6 6"/>',
-    toBack: '<path d="M4 20.5h16"/><path d="M12 3v13"/><path d="m6 10 6 6 6-6"/>',
+    toFront: '<rect x="3.5" y="4" width="17" height="3.5" rx="1" fill="currentColor" stroke="none"/><path d="M12 20.5V10.5M7.5 14.5 12 10l4.5 4.5"/>',
+    toBack: '<rect x="3.5" y="16.5" width="17" height="3.5" rx="1" fill="currentColor" stroke="none"/><path d="M12 3.5v10M7.5 9.5 12 14l4.5-4.5"/>',
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>',
     random: '<path d="M3 6.5h3l11 11h4M3 17.5h3l3.5-3.5M13.5 8.5 17 6.5h4"/><path d="m18 3.5 2.5 3-2.5 3M18 14l2.5 3-2.5 3"/>',
     equalize: '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 9.5h8M8 14.5h8"/>',
@@ -119,6 +125,7 @@
     distributeV: '<path d="M3.5 3h17M3.5 21h17M6.5 8h11M6.5 16h11"/>',
     pathClosed: '<path d="M5 5h14v14H5z"/><circle cx="5" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.7" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.7" fill="currentColor" stroke="none"/>',
     pathOpen: '<path d="M5 5v14h14"/><circle cx="5" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.7" fill="currentColor" stroke="none"/>',
+    convertToPath: '<path d="M5 17 12 6l7 11"/><circle cx="5" cy="17" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="17" r="2" fill="currentColor" stroke="none"/><path d="M9 17h6" stroke-dasharray="2 2"/>',
 
     // -- Alinhamento ----------------------------------------------------------
     alignLeft: '<path d="M4 3.5v17"/><rect x="7.5" y="6" width="11" height="4.5" rx="1"/><rect x="7.5" y="13.5" width="7" height="4.5" rx="1"/>',
@@ -133,6 +140,15 @@
     flipY: '<path d="M2.5 12h19" stroke-dasharray="2.5 2.5" opacity=".55"/><path d="M5 9.5 12 3.5l7 6z"/><path d="M5 14.5l7 6 7-6z"/>',
     mirror: '<path d="M12 2.5v19" stroke-dasharray="2.5 2.5" opacity=".55"/><path d="M9.5 5 3.5 12l6 7z"/><path d="M14.5 5l6 7-6 7z"/>',
     symmetry: '<path d="M12 2.5v19" stroke-dasharray="2.5 2.5" opacity=".55"/><path d="M9.5 5 3.5 12l6 7z"/><path d="M14.5 5l6 7-6 7z"/>',
+    d4Variants: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><path d="M3.5 10.5 10.5 3.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><path d="m13.5 3.5 7 7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="m3.5 13.5 7 7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/><path d="M13.5 20.5 20.5 13.5"/>',
+    d4Id: '<path d="M12 19V5M7.5 9.5 12 5l4.5 4.5"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/>',
+    d4R90: '<path d="M5 12h14M14.5 7.5 19 12l-4.5 4.5"/><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+    d4R180: '<path d="M12 5v14M7.5 14.5 12 19l4.5-4.5"/><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/>',
+    d4R270: '<path d="M19 12H5M9.5 7.5 5 12l4.5 4.5"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+    d4Mx: '<path d="M4.5 12h15M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4"/>',
+    d4My: '<path d="M12 4.5v15M8 8.5l4-4 4 4M8 15.5l4 4 4-4"/>',
+    d4Md: '<path d="m6 6 12 12M6 11V6h5M13 18h5v-5"/>',
+    d4Mad: '<path d="m18 6-12 12M13 6h5v5M6 13v5h5"/>',
 
     // -- Simetria D4 ----------------------------------------------------------
     mandala: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M5.7 5.7l12.6 12.6M18.3 5.7 5.7 18.3"/>',
@@ -172,6 +188,9 @@
     file: '<path d="M6.5 3.5h6.5l5 5V19a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M13 3.5v5h5"/>',
     import: '<path d="M12 3.5v11.5M7.5 10.5 12 15l4.5-4.5M3.5 16v3a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-3"/>',
     export: '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M3.5 16v3a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-3"/>',
+    exportSvg: '<path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5v4.5h4.5"/><path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/>',
+    exportJson: '<path d="M9 5a2 2 0 0 0-2 2v3.2a1.5 1.5 0 0 1-1.5 1.5A1.5 1.5 0 0 1 7 13.2V17a2 2 0 0 0 2 2"/><path d="M15 5a2 2 0 0 1 2 2v3.2a1.5 1.5 0 0 0 1.5 1.5A1.5 1.5 0 0 0 17 13.2V17a2 2 0 0 1-2 2"/><path d="M12 9v6M10 13l2 2 2-2"/>',
+    exportGroups: '<path d="M3.5 7.5V6A1.5 1.5 0 0 1 5 4.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M12 15.5v-5M9.5 13 12 10.5 14.5 13"/>',
 
     // -- Operações booleanas --------------------------------------------------
     unite: '<path d="M3.5 3.5h12v5h5v12h-12v-5h-5z" fill="currentColor" stroke="none"/>',

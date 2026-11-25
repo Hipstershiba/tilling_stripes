@@ -95,11 +95,13 @@
     const host = el('libraryExportGroups'); host.replaceChildren();
     snapshot.groups.forEach(group => {
       const count = snapshot.families.filter(family => family.groupId === group.id).length;
-      const label = doc.createElement('label'); label.className = 'library-export-group';
+      const label = doc.createElement('label'); label.className = 'library-export-group spectrum-checkbox';
       const input = doc.createElement('input'); input.type = 'checkbox'; input.value = group.id; input.checked = group.id === initial && count > 0; input.disabled = !count;
+      const box = doc.createElement('span'); box.className = 'spectrum-check-box'; box.setAttribute('aria-hidden', 'true');
+      if (win.UiFormat?.icon) box.innerHTML = win.UiFormat.icon('check', 12);
       const name = doc.createElement('span'); name.textContent = group.name;
       const counter = doc.createElement('span'); counter.className = 'library-export-count'; counter.textContent = `${count} ${count === 1 ? 'família' : 'famílias'}`;
-      input.addEventListener('change',update); label.append(input,name,counter); host.appendChild(label);
+      input.addEventListener('change',update); label.append(input,box,name,counter); host.appendChild(label);
     });
     opened = true; el('libraryExportDialog').classList.remove('hidden'); update();
     (host.querySelector('input:checked') || host.querySelector('input:not(:disabled)') || el('libraryExportFormat')).focus();

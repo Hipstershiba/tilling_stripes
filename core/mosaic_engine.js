@@ -1063,7 +1063,7 @@
         p.fill(rgb[0], rgb[1], rgb[2], 255);
         p.textSize(Math.max(10, Math.min(13, badgeH * 0.45)));
         p.textStyle(p.BOLD);
-        p.text(`${block.orbitId} ${meta.arrow}`, cx, cy + 0.5);
+        p.text(`${block.orbitId} ${meta.short}`, cx, cy + 0.5);
       }
       p.rectMode(p.CORNER);
     }
