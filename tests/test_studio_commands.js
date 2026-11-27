@@ -97,7 +97,23 @@ for (const context of ['mosaic', 'tiles']) {
 }
 const helpText = JSON.stringify(window.InfoUI.INFO_TOPICS.shortcuts);
 assert(helpText.includes('Ctrl+D: Duplicar formas')); assert(helpText.includes('Escape cancela'));
+assert(helpText.includes('Ctrl+S: Salvar peça'));
 assert(!commands.get('tiles', 'copyEditable').shortcut);
+assert.equal(commands.get('tiles', 'newPiece').name, 'Nova peça');
+assert.equal(commands.get('tiles', 'savePiece').name, 'Salvar peça');
+
+// Ctrl+S saves/finalizes active pen path on custom piece, and leaves built-in pieces protected.
+studio.openTilesStudio(registry.TILE_FAMILIES_META[0].id);
+studio.handleKeyDown(event('s', {ctrlKey: true}), state);
+assert(messages.pop().includes('protegida'));
+studio.selectFamily(custom.id);
+path();
+const shapesBeforeSave = getDoc().shapes.length;
+studio.handleKeyDown(event('s', {ctrlKey: true}), state);
+assert.equal(getDoc().shapes.length, shapesBeforeSave + 1);
+assert.equal(ve.state.penSession, null);
+assert(messages.pop().includes('salva e aplicada'));
+studio.closeTilesStudio();
 console.log('✓ Shared catalog drives names, shortcuts, availability, callbacks, button titles and contextual help.');
 
 // Standard, compact tool names stay consistent in tooltips, help and controls.

@@ -310,8 +310,8 @@
       ctx.noStroke();
     }
 
-    if (shape.fillRule && typeof ctx.fillRule === 'function') {
-      ctx.fillRule(shape.fillRule);
+    if (typeof ctx.fillRule === 'function') {
+      ctx.fillRule(shape.fillRule || 'nonzero');
     }
   }
 

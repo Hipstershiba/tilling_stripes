@@ -30,10 +30,15 @@ const StudioState = {
   blockSymmetryMode: 'mandala_d4',
   syncBlockSymmetry: true,
 
-  // Generation mode: choose tiles so ink/background regions continue across edges
+  // Generation mode: 'classic' | 'edge_match' | 'circuits'
+  generationMode: 'classic',
   edgeMatch: false,
   // 0 keeps the strictest seam fit; 1 maximises variety of tiles (temperature)
   edgeVariability: 0.3,
+  // Structural Circuit & Motif Synthesis (SCMS) parameters (0..1)
+  circuitClosure: 0.80,
+  circuitWeave: 0.65,
+  circuitFocal: 0.55,
 
   // Colors
   fgColor: '#e2e0dc',
@@ -138,7 +143,8 @@ const SYMMETRY_ICONS_SVG = {
   mandala_d4: window.UiFormat.icon('mandala', 16),
   kaleidoscope: window.UiFormat.icon('kaleidoscope', 16),
   rotational_c4: window.UiFormat.icon('rotate', 16),
-  bilateral_d2: window.UiFormat.icon('bilateral', 16)
+  bilateral_d2: window.UiFormat.icon('bilateral', 16),
+  none: window.UiFormat.icon('freeBlock', 16)
 };
 
 const EDIT_SCOPE_ICONS = {
@@ -267,8 +273,12 @@ function buildStudioStatePayload(includeHistories = true) {
     gridSymmetryMode: StudioState.gridSymmetryMode,
     blockSymmetryMode: StudioState.blockSymmetryMode,
     syncBlockSymmetry: StudioState.syncBlockSymmetry,
+    generationMode: StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic'),
     edgeMatch: Boolean(StudioState.edgeMatch),
     edgeVariability: StudioState.edgeVariability,
+    circuitClosure: StudioState.circuitClosure,
+    circuitWeave: StudioState.circuitWeave,
+    circuitFocal: StudioState.circuitFocal,
 
     fgColor: StudioState.fgColor,
     bgColor: StudioState.bgColor,
@@ -353,7 +363,7 @@ function hydrateStudioStorage(hasSavedState, libraryHydrationPromise, bootDocume
               if (StudioState.zoomMode === 'fit') fitArtboardToWindow();
               syncZoomUI();
               updateStatusBar();
-              redraw();
+              if (typeof redraw === 'function') redraw();
             }
           }
         }
@@ -412,13 +422,28 @@ function applySavedStudioState(saved) {
   if (typeof saved.gridSymmetryMode === 'string' && window.D4Symmetry.SYMMETRY_MODES[saved.gridSymmetryMode]) {
     StudioState.gridSymmetryMode = saved.gridSymmetryMode;
   }
-  if (typeof saved.blockSymmetryMode === 'string' && window.D4Symmetry.SYMMETRY_MODES[saved.blockSymmetryMode]) {
+  if (typeof saved.blockSymmetryMode === 'string' && (saved.blockSymmetryMode === 'none' || window.D4Symmetry.SYMMETRY_MODES[saved.blockSymmetryMode])) {
     StudioState.blockSymmetryMode = saved.blockSymmetryMode;
   }
   if (typeof saved.syncBlockSymmetry === 'boolean') StudioState.syncBlockSymmetry = saved.syncBlockSymmetry;
   if (typeof saved.edgeMatch === 'boolean') StudioState.edgeMatch = saved.edgeMatch;
+  if (typeof saved.generationMode === 'string' && ['classic', 'edge_match', 'circuits'].includes(saved.generationMode)) {
+    StudioState.generationMode = saved.generationMode;
+    StudioState.edgeMatch = saved.generationMode === 'edge_match';
+  } else if (typeof saved.edgeMatch === 'boolean') {
+    StudioState.generationMode = saved.edgeMatch ? 'edge_match' : 'classic';
+  }
   if (typeof saved.edgeVariability === 'number' && Number.isFinite(saved.edgeVariability)) {
     StudioState.edgeVariability = Math.max(0, Math.min(1, saved.edgeVariability));
+  }
+  if (typeof saved.circuitClosure === 'number' && Number.isFinite(saved.circuitClosure)) {
+    StudioState.circuitClosure = Math.max(0, Math.min(1, saved.circuitClosure));
+  }
+  if (typeof saved.circuitWeave === 'number' && Number.isFinite(saved.circuitWeave)) {
+    StudioState.circuitWeave = Math.max(0, Math.min(1, saved.circuitWeave));
+  }
+  if (typeof saved.circuitFocal === 'number' && Number.isFinite(saved.circuitFocal)) {
+    StudioState.circuitFocal = Math.max(0, Math.min(1, saved.circuitFocal));
   }
 
   // Colors
@@ -604,8 +629,12 @@ function restoreMosaicFromSavedState() {
       gridSymmetryMode: StudioState.gridSymmetryMode,
       blockSymmetryMode: StudioState.blockSymmetryMode,
       syncBlockSymmetry: StudioState.syncBlockSymmetry,
+      generationMode: StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic'),
       edgeMatch: Boolean(StudioState.edgeMatch),
       edgeVariability: StudioState.edgeVariability,
+      circuitClosure: StudioState.circuitClosure,
+      circuitWeave: StudioState.circuitWeave,
+      circuitFocal: StudioState.circuitFocal,
       allowedTiles: allowedArray
     },
     (arr) => arr[floor(random(arr.length))],
@@ -1006,17 +1035,57 @@ function clampEdgeVariability(value) {
   return Math.max(0, Math.min(1, numeric));
 }
 
+function clampUnitParam(value, fallback) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(0, Math.min(1, numeric));
+}
+
 function syncEdgeVariabilityUI() {
+  const mode = StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic');
+  const isCircuits = mode === 'circuits';
+  const hasVariability = mode === 'edge_match' || isCircuits;
+
+  document.querySelectorAll('[data-gen-mode]').forEach((btn) => {
+    const active = btn.dataset.genMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  const paramsSection = document.getElementById('generatorParamsSection');
+  if (paramsSection) {
+    paramsSection.classList.remove('hidden');
+  }
+
   const input = document.getElementById('edgeVariabilityInput');
   const valueEl = document.getElementById('edgeVariabilityValue');
   const control = document.querySelector('.edge-variability-control');
   const pct = Math.round(clampEdgeVariability(StudioState.edgeVariability) * 100);
   if (input) {
-    input.value = pct;
-    input.disabled = !StudioState.edgeMatch;
+    if (document.activeElement !== input) input.value = pct;
+    input.disabled = !hasVariability;
   }
   if (valueEl) valueEl.textContent = `${pct}%`;
-  if (control) control.classList.toggle('is-disabled', !StudioState.edgeMatch);
+  if (control) control.classList.toggle('is-disabled', !hasVariability);
+
+  const circuitPairs = [
+    ['circuitClosureInput', 'circuitClosureField', StudioState.circuitClosure, 0.80],
+    ['circuitWeaveInput', 'circuitWeaveField', StudioState.circuitWeave, 0.65],
+    ['circuitFocalInput', 'circuitFocalField', StudioState.circuitFocal, 0.55]
+  ];
+  for (const [inputId, fieldId, rawVal, fb] of circuitPairs) {
+    const el = document.getElementById(inputId);
+    const fieldEl = document.getElementById(fieldId);
+    const fieldPct = Math.round(clampUnitParam(rawVal, fb) * 100);
+    if (el) {
+      if (document.activeElement !== el) el.value = fieldPct;
+      el.disabled = !isCircuits;
+    }
+    if (fieldEl) {
+      fieldEl.classList.toggle('hidden', !isCircuits);
+      fieldEl.classList.toggle('is-disabled', !isCircuits);
+    }
+  }
 }
 
 function setEdgeVariability(value) {
@@ -1028,11 +1097,46 @@ function setEdgeVariability(value) {
   return true;
 }
 
+function setCircuitParam(field, fallback, value) {
+  const next = clampUnitParam(value, fallback);
+  if (Math.abs(next - (StudioState[field] ?? fallback)) < 1e-9) return false;
+  StudioState[field] = next;
+  if (typeof syncEdgeVariabilityUI === 'function') syncEdgeVariabilityUI();
+  regenerateMosaic(true);
+  return true;
+}
+
 function setEdgeMatchMode(enabled) {
   const next = Boolean(enabled);
-  if (StudioState.edgeMatch === next) return false;
+  if (StudioState.edgeMatch === next && StudioState.generationMode === (next ? 'edge_match' : 'classic')) return false;
   StudioState.edgeMatch = next;
+  StudioState.generationMode = next ? 'edge_match' : 'classic';
   if (typeof syncEdgeVariabilityUI === 'function') syncEdgeVariabilityUI();
+  regenerateMosaic(true);
+  return true;
+}
+
+function setGenerationMode(mode, options = {}) {
+  const nextMode = ['classic', 'edge_match', 'circuits'].includes(mode) ? mode : 'classic';
+  const prevMode = StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic');
+  if (prevMode === nextMode && Boolean(StudioState.edgeMatch) === (nextMode === 'edge_match')) return false;
+  if (options && options.fromUser && nextMode === 'circuits' && prevMode !== 'circuits') {
+    if (StudioState.syncBlockSymmetry) {
+      StudioState.syncBlockSymmetry = false;
+      StudioState.blockSymmetryMode = 'none';
+    }
+    if (typeof StudioState.paddingRatio === 'number' && Math.abs(StudioState.paddingRatio - 0.05) < 1e-6) {
+      StudioState.paddingRatio = 0;
+      const padInput = typeof document !== 'undefined' && document.getElementById('paddingInput');
+      const topPadInput = typeof document !== 'undefined' && document.getElementById('topPadding');
+      if (padInput) padInput.value = 0;
+      if (topPadInput) topPadInput.value = 0;
+    }
+  }
+  StudioState.generationMode = nextMode;
+  StudioState.edgeMatch = nextMode === 'edge_match';
+  if (typeof syncEdgeVariabilityUI === 'function') syncEdgeVariabilityUI();
+  if (typeof syncSymmetryPanelUI === 'function') syncSymmetryPanelUI();
   regenerateMosaic(true);
   return true;
 }
@@ -1074,8 +1178,12 @@ function regenerateMosaic(recordHistory = true) {
       gridSymmetryMode: StudioState.gridSymmetryMode,
       blockSymmetryMode: StudioState.blockSymmetryMode,
       syncBlockSymmetry: StudioState.syncBlockSymmetry,
+      generationMode: StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic'),
       edgeMatch: Boolean(StudioState.edgeMatch),
       edgeVariability: StudioState.edgeVariability,
+      circuitClosure: StudioState.circuitClosure,
+      circuitWeave: StudioState.circuitWeave,
+      circuitFocal: StudioState.circuitFocal,
       allowedTiles: allowedArray
     },
     (arr) => arr[floor(random(arr.length))],
@@ -1180,8 +1288,12 @@ function restoreDocumentSnapshot(snap) {
       gridSymmetryMode: StudioState.gridSymmetryMode,
       blockSymmetryMode: StudioState.blockSymmetryMode,
       syncBlockSymmetry: StudioState.syncBlockSymmetry,
+      generationMode: StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic'),
       edgeMatch: Boolean(StudioState.edgeMatch),
       edgeVariability: StudioState.edgeVariability,
+      circuitClosure: StudioState.circuitClosure,
+      circuitWeave: StudioState.circuitWeave,
+      circuitFocal: StudioState.circuitFocal,
       allowedTiles: allowedArray
     },
     (arr) => arr[floor(random(arr.length))],
@@ -1409,8 +1521,12 @@ function pushGenerationHistory() {
     gridSymmetryMode: StudioState.gridSymmetryMode,
     blockSymmetryMode: StudioState.blockSymmetryMode,
     syncBlockSymmetry: StudioState.syncBlockSymmetry,
+    generationMode: StudioState.generationMode || (StudioState.edgeMatch ? 'edge_match' : 'classic'),
     edgeMatch: Boolean(StudioState.edgeMatch),
     edgeVariability: StudioState.edgeVariability,
+    circuitClosure: StudioState.circuitClosure,
+    circuitWeave: StudioState.circuitWeave,
+    circuitFocal: StudioState.circuitFocal,
     allowedTiles: Array.from(StudioState.allowedTiles),
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   };
@@ -1425,8 +1541,12 @@ function pushGenerationHistory() {
       current.cols === snapshot.cols &&
       current.gridSymmetryMode === snapshot.gridSymmetryMode &&
       current.blockSymmetryMode === snapshot.blockSymmetryMode &&
+      (current.generationMode || (current.edgeMatch ? 'edge_match' : 'classic')) === snapshot.generationMode &&
       Boolean(current.edgeMatch) === Boolean(snapshot.edgeMatch) &&
       Number(current.edgeVariability || 0) === Number(snapshot.edgeVariability || 0) &&
+      Number(current.circuitClosure ?? 0.80) === Number(snapshot.circuitClosure ?? 0.80) &&
+      Number(current.circuitWeave ?? 0.65) === Number(snapshot.circuitWeave ?? 0.65) &&
+      Number(current.circuitFocal ?? 0.55) === Number(snapshot.circuitFocal ?? 0.55) &&
       current.subdivision === snapshot.subdivision &&
       current.allowedTiles.length === snapshot.allowedTiles.length
     ) {
@@ -1485,7 +1605,13 @@ function restoreGenerationHistory(targetIndex) {
     StudioState.blockSymmetryMode = snap.blockSymmetryMode;
     StudioState.syncBlockSymmetry = snap.syncBlockSymmetry;
     StudioState.edgeMatch = Boolean(snap.edgeMatch);
+    StudioState.generationMode = ['classic', 'edge_match', 'circuits'].includes(snap.generationMode)
+      ? snap.generationMode
+      : (snap.edgeMatch ? 'edge_match' : 'classic');
     StudioState.edgeVariability = clampEdgeVariability(snap.edgeVariability);
+    StudioState.circuitClosure = clampUnitParam(snap.circuitClosure, 0.80);
+    StudioState.circuitWeave = clampUnitParam(snap.circuitWeave, 0.65);
+    StudioState.circuitFocal = clampUnitParam(snap.circuitFocal, 0.55);
     const totalTiles = window.TileRegistry.TILE_RENDERERS.length;
     StudioState.allowedTiles = new Set(
       (Array.isArray(snap.allowedTiles) ? snap.allowedTiles : [])
@@ -1819,6 +1945,12 @@ function buildSymmetryPanelUI() {
         title: 'Bilateral',
         sub: 'Espelho X/Y',
         icon: SYMMETRY_ICONS_SVG.bilateral_d2
+      },
+      {
+        key: 'none',
+        title: 'Livre (contínuo)',
+        sub: 'Sem grade interna',
+        icon: SYMMETRY_ICONS_SVG.none
       }
     ];
 
@@ -1863,7 +1995,9 @@ function syncSymmetryPanelUI() {
   const effectiveBlockModeKey = StudioState.syncBlockSymmetry
     ? StudioState.gridSymmetryMode
     : StudioState.blockSymmetryMode;
-  const activeBlockMode = modes[effectiveBlockModeKey] || modes.mandala_d4;
+  const activeBlockMode = effectiveBlockModeKey === 'none'
+    ? { name: 'Livre', subtitle: 'Contínuo' }
+    : (modes[effectiveBlockModeKey] || modes.mandala_d4);
 
   // Step 1: Grid Symmetry Cards active state
   document.querySelectorAll('#gridSymmetryGrid .sym-card').forEach((card) => {
@@ -1924,7 +2058,9 @@ function syncSymmetryPanelUI() {
   if (blockDesc) {
     blockDesc.textContent = StudioState.syncBlockSymmetry
       ? `Cada bloco usa automaticamente a mesma simetria da grade (${activeBlockMode.name}).`
-      : `Os 4 quadrantes internos de cada bloco usam ${activeBlockMode.name} (${activeBlockMode.subtitle}).`;
+      : (effectiveBlockModeKey === 'none'
+        ? 'Simetria aplicada continuamente em toda a composição, sem blocos internos.'
+        : `Os 4 quadrantes internos de cada bloco usam ${activeBlockMode.name} (${activeBlockMode.subtitle}).`);
   }
 
   const subdivisionInput = document.getElementById('subdivisionInput');
@@ -3880,6 +4016,7 @@ const RAIL_FLYOUTS = [
 
 const PROPERTY_TABS = [
   ['symmetry', 'panel-symmetry', 'propsTabSymmetry'],
+  ['generator', 'panel-generator', 'propsTabGenerator'],
   ['scope', 'panel-edit-scope', 'propsTabScope']
 ];
 let activePropertyTab = 'symmetry';
@@ -3907,6 +4044,7 @@ function initPropertiesTabs() {
   if (!tabs) return;
   const getTabId = (btn) => {
     const controls = btn?.getAttribute('aria-controls');
+    if (controls === 'panel-generator') return 'generator';
     if (controls === 'panel-edit-scope') return 'scope';
     return 'symmetry';
   };
@@ -4322,8 +4460,6 @@ function syncAllInputsFromState() {
   setVal('fgColorPicker', StudioState.fgColor);
   setVal('bgColorPicker', StudioState.bgColor);
 
-  const edgeMatchToggle = document.getElementById('toggleEdgeMatch');
-  if (edgeMatchToggle) edgeMatchToggle.checked = Boolean(StudioState.edgeMatch);
   if (typeof syncEdgeVariabilityUI === 'function') syncEdgeVariabilityUI();
 
   const btnLockCanvas = document.getElementById('btnLockCanvasRatio');
@@ -4539,20 +4675,22 @@ function initStudioUI() {
     });
   });
 
-  // --- Custom Stepper Buttons (▴ / ▾) for Top-Bar Number Inputs ---
+  // --- Custom Stepper Buttons (+/-) for Document & Top-Bar Number Inputs ---
   document.querySelectorAll('.step-btn[data-step-target]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       const targetId = btn.dataset.stepTarget;
       const dir = parseInt(btn.dataset.stepDir, 10) || 1;
       const inputEl = document.getElementById(targetId);
-      if (!inputEl) return;
+      if (!inputEl || inputEl.disabled) return;
 
       const step = parseFloat(inputEl.step) || 1;
       const min = inputEl.min !== '' ? parseFloat(inputEl.min) : -Infinity;
       const max = inputEl.max !== '' ? parseFloat(inputEl.max) : Infinity;
-      const current = parseFloat(inputEl.value) || 0;
+      const parsed = parseFloat(inputEl.value);
+      const current = Number.isFinite(parsed) ? parsed : 0;
       const next = Math.max(min, Math.min(max, current + dir * step));
+      if (Number.isFinite(parsed) && next === parsed) return;
 
       inputEl.value = next;
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -4638,13 +4776,20 @@ function initStudioUI() {
     });
   });
 
-  const edgeMatchToggle = document.getElementById('toggleEdgeMatch');
-  edgeMatchToggle?.addEventListener('change', () => setEdgeMatchMode(edgeMatchToggle.checked));
+  document.querySelectorAll('[data-gen-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.genMode || 'classic';
+      setGenerationMode(mode, { fromUser: true });
+      if (btn.closest('#topMethodControl') && mode !== 'classic') {
+        setPropertiesTab('generator');
+      }
+    });
+  });
 
   const edgeVariabilityInput = document.getElementById('edgeVariabilityInput');
   const edgeVariabilityValue = document.getElementById('edgeVariabilityValue');
   const previewEdgeVariability = () => {
-    if (!edgeVariabilityValue) return;
+    if (!edgeVariabilityValue || !edgeVariabilityInput) return;
     const pct = Math.round(clampEdgeVariability((parseInt(edgeVariabilityInput.value, 10) || 0) / 100) * 100);
     edgeVariabilityValue.textContent = `${pct}%`;
   };
@@ -4653,6 +4798,18 @@ function initStudioUI() {
     setEdgeVariability((parseInt(edgeVariabilityInput.value, 10) || 0) / 100);
     syncEdgeVariabilityUI();
   });
+
+  for (const [inputId, stateField, fb] of [
+    ['circuitClosureInput', 'circuitClosure', 0.80],
+    ['circuitWeaveInput', 'circuitWeave', 0.65],
+    ['circuitFocalInput', 'circuitFocal', 0.55]
+  ]) {
+    const fieldEl = document.getElementById(inputId);
+    fieldEl?.addEventListener('change', () => {
+      setCircuitParam(stateField, fb, (parseInt(fieldEl.value, 10) || 0) / 100);
+      syncEdgeVariabilityUI();
+    });
+  }
 
   const paddingInput = document.getElementById('paddingInput');
   const topPaddingInput = document.getElementById('topPadding');
@@ -4764,7 +4921,7 @@ function initStudioUI() {
 
   window.SubtileStudioUI?.init({
     studioState: StudioState,
-    redraw: () => redraw(),
+    redraw: () => { if (typeof redraw === 'function') redraw(); },
     showToast: showEditorToast,
     fitArtboardToWindow,
     selectBrushTile,
@@ -5304,7 +5461,7 @@ function initStudioUI() {
     StudioState.isShiftDown = Boolean(e.shiftKey);
     StudioState.isAltDown = Boolean(e.altKey);
     syncCanvasCursor();
-    if (e.key === 'Shift') redraw();
+    if (e.key === 'Shift' && typeof redraw === 'function') redraw();
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
       if (e.key === 'Enter') e.target.blur();
@@ -5500,14 +5657,14 @@ function initStudioUI() {
     }
     if (e.key === 'Shift') {
       StudioState.isShiftDown = false;
-      redraw();
+      if (typeof redraw === 'function') redraw();
     }
     if (e.code === 'Space') {
       StudioState.isSpaceDown = false;
       if (StudioState.activeTool !== 'pan') {
         pasteboard?.classList.remove('panning');
       }
-      redraw();
+      if (typeof redraw === 'function') redraw();
     }
   });
 }
@@ -5523,7 +5680,7 @@ if (typeof window.addEventListener === 'function') {
     document.body.classList.remove('is-panning');
     document.getElementById('artboard-pasteboard')?.classList.remove('panning');
     syncCanvasCursor();
-    redraw();
+    if (typeof redraw === 'function') redraw();
   });
 }
 

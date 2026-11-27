@@ -324,10 +324,26 @@
     hoverNorm: null, // { nx, ny } in [-0.5, 0.5] inside active master cell
     lastMasterCellRect: null, // { cx, cy, side } in unscaled artboard coordinates
     pendingConfirmAction: null,
-    pendingImportData: null
+    pendingImportData: null,
+    dirtyFamilyIds: new Set(),
+    justSavedFamilyId: null
   };
 
   let hostCtx = null; // { studioState, redraw, showToast, selectBrushTile, setActiveTool, regenerateMosaic, saveStudioState, syncEditWorkspaceUI, updateStatusBar, renderSwatchesPanel, renderEditBrushPalette }
+  let saveFeedbackTimer = null;
+
+  function markFamilyDirty(familyId) {
+    if (!familyId) return;
+    uiState.dirtyFamilyIds.add(familyId);
+    if (uiState.justSavedFamilyId === familyId) uiState.justSavedFamilyId = null;
+  }
+
+  function getPreferredNewGroupId() {
+    const curFam = getSelectedFamilyMeta();
+    return (curFam && !curFam.builtIn && curFam.groupId && curFam.groupId !== 'grp-void')
+      ? curFam.groupId
+      : 'grp-custom';
+  }
 
   function getSelectedFamilyMeta() {
     const { reg } = resolveDeps();
@@ -615,6 +631,10 @@
         }
       },
       copyEditable: () => handleDuplicateFamily(uiState.selectedFamilyId),
+      newPiece: () => handleCreateFamily(getPreferredNewGroupId()),
+      canSavePiece: () => editable,
+      savePiece: () => saveActivePiece(),
+      savePieceUnavailable: () => saveActivePiece(),
       canFinish: () => editable && Boolean(ve.state.penSession),
       finish() {
         if (ve.state.dragOp) cancelVectorPreview();
@@ -649,11 +669,104 @@
       patch.clipToTile = Boolean(options.clipToTile);
     }
     const res = store.updateFamily(familyId, patch);
+    markFamilyDirty(familyId);
     if (ve && options.recordUndo !== false && res && res.family) {
       ve.recordFamilySnapshot(familyId, res.family.shapes, res.family.clipToTile);
     }
     refresh();
     requestHostRedraw();
+    return true;
+  }
+
+  function renameActiveFamily(nextName, options = {}) {
+    const { store } = resolveDeps();
+    const fam = getSelectedFamilyMeta();
+    if (!store || !fam || fam.builtIn || fam.protected) {
+      return { changed: false, name: fam ? fam.name : '' };
+    }
+    const trimmed = String(nextName || '').trim();
+    if (!trimmed || trimmed === fam.name) {
+      return { changed: false, name: fam.name };
+    }
+    store.updateFamily(fam.id, { name: trimmed });
+    if (options.markDirty !== false) markFamilyDirty(fam.id);
+    if (options.refresh !== false) {
+      refresh();
+      requestHostRedraw();
+    }
+    return { changed: true, name: trimmed };
+  }
+
+  function saveActivePiece() {
+    const { store, ve } = resolveDeps();
+    const fam = getSelectedFamilyMeta();
+    const famDoc = getSelectedFamilyDoc();
+    if (!store || !fam || !famDoc || fam.builtIn || fam.protected) {
+      notifyToast('Peça padrão protegida. Crie uma cópia ou nova peça para salvar.');
+      if (typeof document !== 'undefined') {
+        const fallbackBtn = document.getElementById('btnTileDockDuplicate') || document.getElementById('btnTileDockNew');
+        fallbackBtn?.focus?.();
+      }
+      return false;
+    }
+
+    if (ve?.state?.penSession && ve.state.penSession.familyId === famDoc.id) {
+      if ((ve.state.penSession.nodes || []).length >= 2) {
+        const committed = ve.finalizePenPath(famDoc, false);
+        if (committed) commitFamilyShapes(famDoc.id, committed);
+      } else {
+        cancelVectorPreview();
+      }
+    }
+
+    if (typeof document !== 'undefined') {
+      const activeEl = document.activeElement;
+      const propsContainer = document.getElementById('vecPropsContainer');
+      if (activeEl && propsContainer?.contains?.(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'SELECT')) {
+        activeEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const dockInput = document.getElementById('tileDockNameInput');
+      const stripInput = typeof document.querySelector === 'function'
+        ? document.querySelector('#tileQuickStrip .tile-strip-name-input')
+        : null;
+      const metaInput = document.getElementById('tileActiveFamilyNameInput');
+      const focusedRename = [dockInput, stripInput, metaInput].find((el) => el && el === activeEl);
+      const pendingEl = focusedRename || dockInput;
+      const pendingName = pendingEl && !pendingEl.disabled && !pendingEl.readOnly
+        ? String(pendingEl.value || '').trim()
+        : '';
+      const latestDoc = store.getFamilyById(fam.id) || famDoc;
+      if (pendingName && pendingName !== latestDoc.name) {
+        renameActiveFamily(pendingName, { markDirty: false, refresh: false });
+      }
+    }
+
+    store.retrySave?.();
+    hostCtx?.renderSwatchesPanel?.();
+    hostCtx?.renderEditBrushPalette?.();
+    hostCtx?.saveStudioState?.();
+
+    uiState.dirtyFamilyIds.delete(fam.id);
+    uiState.justSavedFamilyId = fam.id;
+    if (saveFeedbackTimer) {
+      clearTimeout(saveFeedbackTimer);
+      saveFeedbackTimer = null;
+    }
+    saveFeedbackTimer = setTimeout(() => {
+      saveFeedbackTimer = null;
+      if (uiState.justSavedFamilyId === fam.id) {
+        uiState.justSavedFamilyId = null;
+        syncPieceHeaderSaveState();
+      }
+    }, 1800);
+    if (saveFeedbackTimer && typeof saveFeedbackTimer.unref === 'function') {
+      saveFeedbackTimer.unref();
+    }
+
+    refresh();
+    requestHostRedraw();
+    const savedFam = store.getFamilyById(fam.id) || fam;
+    notifyToast(`Peça "${savedFam.name}" salva e aplicada.`);
     return true;
   }
 
@@ -668,6 +781,7 @@
       shapes: snap.shapes,
       clipToTile: Boolean(snap.clipToTile)
     });
+    if (typeof markFamilyDirty === 'function') markFamilyDirty(famDoc.id);
     const validIds = new Set((snap.shapes || []).map((s) => s.id));
     ve.state.selectedShapeIds = ve.state.selectedShapeIds.filter((id) => validIds.has(id));
     ve.state.selectedNodes = [];
@@ -687,6 +801,7 @@
       shapes: snap.shapes,
       clipToTile: Boolean(snap.clipToTile)
     });
+    if (typeof markFamilyDirty === 'function') markFamilyDirty(famDoc.id);
     const validIds = new Set((snap.shapes || []).map((s) => s.id));
     ve.state.selectedShapeIds = ve.state.selectedShapeIds.filter((id) => validIds.has(id));
     ve.state.selectedNodes = [];
@@ -1080,13 +1195,22 @@
     if (uiState.filterMode === 'builtin') {
       uiState.filterMode = 'all';
     }
+    markFamilyDirty(res.family.id);
     refresh();
     requestHostRedraw();
 
-    const nameInput = document.getElementById('tileActiveFamilyNameInput');
-    if (nameInput) {
-      nameInput.focus();
-      nameInput.select();
+    if (typeof document !== 'undefined') {
+      const dockNameInput = document.getElementById('tileDockNameInput');
+      const activeNameInput = document.getElementById('tileActiveFamilyNameInput');
+      const canFocus = (el) => Boolean(el && !el.disabled && !el.readOnly && (!el.closest || !el.closest('[hidden], .hidden')));
+      const inLibrary = Boolean(document.body?.classList?.contains('library-page-open'));
+      const targetInput = (isTilesMode() && !inLibrary && canFocus(dockNameInput))
+        ? dockNameInput
+        : (canFocus(activeNameInput) ? activeNameInput : null);
+      if (targetInput) {
+        targetInput.focus();
+        targetInput.select?.();
+      }
     }
     notifyToast(`Peça "${res.family.name}" criada (#${res.meta.tileIds[0]}).`);
   }
@@ -1123,8 +1247,18 @@
     if (uiState.filterMode === 'builtin') {
       uiState.filterMode = 'all';
     }
+    markFamilyDirty(res.family.id);
     refresh();
     requestHostRedraw();
+    if (typeof document !== 'undefined') {
+      const dockNameInput = document.getElementById('tileDockNameInput');
+      const inLibrary = Boolean(document.body?.classList?.contains('library-page-open'));
+      const canFocus = dockNameInput && !dockNameInput.disabled && !dockNameInput.readOnly && (!dockNameInput.closest || !dockNameInput.closest('[hidden], .hidden'));
+      if (isTilesMode() && !inLibrary && canFocus) {
+        dockNameInput.focus();
+        dockNameInput.select?.();
+      }
+    }
     notifyToast(`Cópia editável criada: "${res.family.name}" (#${res.meta.tileIds[0]}).`);
   }
 
@@ -1270,6 +1404,60 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function syncPieceHeaderSaveState(fam = getSelectedFamilyMeta()) {
+    if (typeof document === 'undefined' || !fam) return;
+    const saveBtn = document.getElementById('btnTileDockSave');
+    if (!saveBtn) return;
+    const isProtected = Boolean(fam.builtIn || fam.protected);
+    const isDirty = !isProtected && uiState.dirtyFamilyIds.has(fam.id);
+    const isJustSaved = !isProtected && !isDirty && uiState.justSavedFamilyId === fam.id;
+
+    saveBtn.disabled = isProtected;
+    saveBtn.classList.toggle('accent', isDirty);
+    saveBtn.classList.toggle('is-saved', isJustSaved);
+    const iconEl = saveBtn.querySelector?.('.dock-piece-save-icon');
+    if (iconEl) iconEl.innerHTML = uiFormat.icon(isJustSaved ? 'check' : 'save', 14);
+    const labelEl = saveBtn.querySelector?.('.dock-piece-save-label');
+    if (labelEl) labelEl.textContent = isJustSaved ? 'Salvo' : 'Salvar';
+    saveBtn.title = isProtected
+      ? 'Peça padrão protegida — crie uma cópia ou nova peça para salvar'
+      : 'Salvar peça (Ctrl+S)';
+    saveBtn.setAttribute?.('aria-label', isJustSaved ? 'Peça salva' : 'Salvar peça');
+  }
+
+  function renderPieceHeader() {
+    if (typeof document === 'undefined') return;
+    const fam = ensureValidSelection();
+    if (!fam) return;
+    const isProtected = Boolean(fam.builtIn || fam.protected);
+    const activeTileId = fam.tileIds[uiState.selectedVariantIndex] ?? fam.tileIds[0];
+
+    const nameInput = document.getElementById('tileDockNameInput');
+    if (nameInput) {
+      if (document.activeElement !== nameInput) nameInput.value = fam.name;
+      nameInput.disabled = isProtected;
+      nameInput.readOnly = isProtected;
+      nameInput.title = isProtected ? `${fam.name} (protegida)` : 'Renomear peça';
+    }
+    const renameBtn = document.getElementById('btnTileDockRename');
+    if (renameBtn) {
+      renameBtn.disabled = isProtected;
+      renameBtn.title = isProtected ? 'Peça padrão protegida' : 'Renomear peça';
+    }
+    const idBadge = document.getElementById('tileDockIdBadge');
+    if (idBadge) {
+      idBadge.textContent = `#${activeTileId}`;
+      idBadge.classList.toggle('is-custom', !fam.builtIn);
+    }
+    const dupBtn = document.getElementById('btnTileDockDuplicate');
+    if (dupBtn) {
+      dupBtn.classList.toggle('accent', isProtected);
+      dupBtn.title = isProtected ? 'Criar cópia editável' : 'Duplicar peça';
+      dupBtn.setAttribute?.('aria-label', dupBtn.title);
+    }
+    syncPieceHeaderSaveState(fam);
   }
 
   function renderTopBarControls() {
@@ -1461,17 +1649,24 @@
       nameInput.maxLength = 48;
       nameInput.setAttribute('aria-label', 'Renomear peça atual');
       nameInput.title = 'Renomear peça';
-      nameInput.addEventListener('change', () => {
+      nameInput.addEventListener('input', () => {
         const next = nameInput.value.trim();
         if (next && next !== fam.name) {
-          store.updateFamily(fam.id, { name: next });
-          refresh();
-        } else {
-          nameInput.value = fam.name;
+          markFamilyDirty(fam.id);
+          syncPieceHeaderSaveState(fam);
         }
+      });
+      nameInput.addEventListener('change', () => {
+        const res = renameActiveFamily(nameInput.value);
+        if (!res.changed) nameInput.value = fam.name;
       });
       nameInput.addEventListener('keydown', (e) => {
         e.stopPropagation();
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          saveActivePiece();
+          return;
+        }
         if (e.key === 'Enter') nameInput.blur();
         else if (e.key === 'Escape') { nameInput.value = fam.name; nameInput.blur(); }
       });
@@ -1486,13 +1681,12 @@
     const newBtn = document.createElement('button');
     newBtn.type = 'button';
     newBtn.id = 'btnStripNewPiece';
-    newBtn.className = 'mini-btn tile-strip-btn';
-    newBtn.innerHTML = uiFormat.icon('plus', 14);
-    newBtn.title = 'Nova peça neste conjunto';
+    newBtn.className = 'mini-btn tile-strip-new-btn';
+    newBtn.innerHTML = `${uiFormat.icon('plus', 14)}<span>Nova</span>`;
+    newBtn.title = 'Nova peça';
     newBtn.setAttribute('aria-label', 'Nova peça');
     newBtn.addEventListener('click', () => {
-      const targetGrp = (fam.groupId && fam.groupId !== 'grp-void') ? fam.groupId : 'grp-custom';
-      handleCreateFamily(targetGrp);
+      handleCreateFamily(getPreferredNewGroupId());
     });
     controls.appendChild(newBtn);
 
@@ -2237,7 +2431,11 @@
             }
           });
           row.dataset.familyId = fam.id;
-          row.addEventListener('dblclick', () => { window.WorkspaceNavigation?.closeLibrary?.(); openTilesStudio(fam.id); });
+          row.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            window.WorkspaceNavigation?.closeLibrary?.(true, { skipRefresh: true, skipFocus: true });
+            openTilesStudio(fam.id);
+          });
           row.draggable = !fam.protected && uiState.editingFamilyId !== fam.id;
 
           row.addEventListener('click', () => selectFamily(fam.id, 0));
@@ -2402,7 +2600,7 @@
           editCardBtn.setAttribute('aria-label', editCardBtn.title);
           editCardBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            window.WorkspaceNavigation?.closeLibrary?.();
+            window.WorkspaceNavigation?.closeLibrary?.(true, { skipRefresh: true, skipFocus: true });
             openTilesStudio(fam.id);
           });
           rowActions.appendChild(editCardBtn);
@@ -2798,7 +2996,6 @@
         container.appendChild(defBlock);
       }
       container.appendChild(alignBlock);
-      container.appendChild(presetBlock);
       iconizePropertyActions();
       return;
     }
@@ -3494,6 +3691,7 @@
     const { ve } = resolveDeps();
     ve?.resetTransientForFamilySwitch(uiState.selectedFamilyId);
     syncNavigationState();
+    renderPieceHeader();
     renderTopBarControls();
     renderLeftPaneState();
     renderShapePropsPanel();
@@ -3507,6 +3705,7 @@
     if (typeof window !== 'undefined') window.WorkspaceNavigation?.refresh?.();
     hostCtx?.updateStatusBar?.();
     if (typeof document !== 'undefined') commands.applyLabels(document, isTilesMode() ? 'tiles' : 'mosaic');
+    syncPieceHeaderSaveState();
   }
 
   function setInspectorPanel(panel, focusTab = false) {
@@ -4068,7 +4267,7 @@
       if (!row || e.target.closest('button, input, select')) return;
       const fid = row.dataset.familyId;
       if (fid) {
-        window.WorkspaceNavigation?.closeLibrary?.();
+        window.WorkspaceNavigation?.closeLibrary?.(true, { skipRefresh: true, skipFocus: true });
         openTilesStudio(fid);
       }
     });
@@ -4096,9 +4295,64 @@
       openTilesStudio();
     });
 
-    // Top bar controls in Tiles Mode
+    // Top bar & Piece Header controls in Tiles Mode
+    document.getElementById('btnTileTopNew')?.addEventListener('click', () => {
+      runTileCommand('newPiece');
+    });
+    document.getElementById('dock-workspace-tiles')?.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        saveActivePiece();
+      }
+    });
     document.getElementById('btnTileTopDuplicate')?.addEventListener('click', () => {
       runTileCommand('copyEditable');
+    });
+    document.getElementById('btnTileDockNew')?.addEventListener('click', () => {
+      runTileCommand('newPiece');
+    });
+    document.getElementById('btnTileDockSave')?.addEventListener('click', () => {
+      runTileCommand('savePiece');
+    });
+    document.getElementById('btnTileDockDuplicate')?.addEventListener('click', () => {
+      runTileCommand('copyEditable');
+    });
+    const dockNameInput = document.getElementById('tileDockNameInput');
+    document.getElementById('btnTileDockRename')?.addEventListener('click', () => {
+      if (!dockNameInput || dockNameInput.disabled || dockNameInput.readOnly) return;
+      dockNameInput.focus();
+      dockNameInput.select?.();
+    });
+    dockNameInput?.addEventListener('input', () => {
+      const fam = getSelectedFamilyMeta();
+      if (!fam || fam.builtIn || fam.protected) return;
+      const next = dockNameInput.value.trim();
+      if (next && next !== fam.name) {
+        markFamilyDirty(fam.id);
+        syncPieceHeaderSaveState(fam);
+      }
+    });
+    dockNameInput?.addEventListener('change', () => {
+      const fam = getSelectedFamilyMeta();
+      const res = renameActiveFamily(dockNameInput.value);
+      if (!res.changed && fam) dockNameInput.value = fam.name;
+    });
+    dockNameInput?.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveActivePiece();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        dockNameInput.blur();
+      } else if (e.key === 'Escape') {
+        const fam = getSelectedFamilyMeta();
+        if (fam) dockNameInput.value = fam.name;
+        dockNameInput.blur();
+      }
     });
     document.getElementById('btnVecUndo')?.addEventListener('click', () => {
       runTileCommand('undo');
@@ -4125,6 +4379,7 @@
       if (ve) ve.ensureFamilyHistory(fam.id, famDoc);
       const nextClip = !famDoc.clipToTile;
       const res = store.updateFamily(fam.id, { clipToTile: nextClip });
+      if (typeof markFamilyDirty === 'function') markFamilyDirty(fam.id);
       if (ve && res && res.family) {
         ve.recordFamilySnapshot(fam.id, res.family.shapes, res.family.clipToTile);
       }
@@ -4288,14 +4543,8 @@
     const activeNameInput = document.getElementById('tileActiveFamilyNameInput');
     activeNameInput?.addEventListener('change', () => {
       const fam = getSelectedFamilyMeta();
-      if (!fam || fam.builtIn || fam.protected || !store) return;
-      const next = activeNameInput.value.trim();
-      if (next && next !== fam.name) {
-        store.updateFamily(fam.id, { name: next });
-        refresh();
-      } else {
-        activeNameInput.value = fam.name;
-      }
+      const res = renameActiveFamily(activeNameInput.value);
+      if (!res.changed && fam) activeNameInput.value = fam.name;
     });
 
     const activeGroupSelect = document.getElementById('tileActiveFamilyGroupSelect');
@@ -4612,6 +4861,8 @@
     handleExportSubtileSvg,
     renderLayersPanel,
     setInspectorPanel,
+    saveActivePiece,
+    renameActiveFamily,
     canRunCommand,
     runCommand: runTileCommand,
     prepareNavigation,

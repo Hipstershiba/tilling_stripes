@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
   <title>Tiling Stripes Studio — Mosaic Generator</title>
-  <link rel="stylesheet" type="text/css" href="style.css?v=20261125-v3-fix4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231e1e1e'/%3E%3Cpath d='M5 5h6v6H5zm8 0h6v6h-6zM5 13h6v6H5z' fill='%232680eb'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e2e0dc'/%3E%3C/svg%3E">
+  <link rel="stylesheet" type="text/css" href="style.css?v=20261127-circuits-v2">
   <script src="libraries/p5.min.js"></script>
   <script src="libraries/simple-svg.js"></script>
   <script src="libraries/paper-core.min.js"></script>
@@ -21,6 +22,9 @@
         <button type="button" id="menu-file" class="app-menu-trigger" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-file-popup" tabindex="0">Arquivo</button>
         <div id="menu-file-popup" class="app-menu-popup hidden" hidden role="menu" aria-labelledby="menu-file">
           <button type="button" role="menuitem" class="menu-command" data-menu-action="click" data-menu-target="btnExport" data-menu-mode="mosaic"><span>Exportar mosaico</span></button>
+          <button type="button" role="menuitem" class="menu-command" data-menu-action="tile-command" data-menu-target="newPiece" data-menu-mode="tiles"><span>Nova peça</span></button>
+          <button type="button" role="menuitem" class="menu-command" data-menu-action="tile-command" data-menu-target="savePiece" data-menu-mode="tiles"><span>Salvar peça</span><kbd>Ctrl+S</kbd></button>
+          <div class="menu-separator" role="separator"></div>
           <button type="button" role="menuitem" class="menu-command" data-menu-action="click" data-menu-target="btnLayersImportSvg" data-menu-mode="tiles"><span>Importar SVG…</span></button>
           <button type="button" role="menuitem" class="menu-command" data-menu-action="click" data-menu-target="btnLayersExportSvg" data-menu-mode="tiles"><span>Exportar SVG da peça</span></button>
           <button type="button" role="menuitem" class="menu-command" data-menu-action="export-groups" data-menu-mode="library"><span>Exportar conjuntos…</span></button>
@@ -142,8 +146,24 @@
       <div id="ctxInspect" class="bar-group top-context-group mosaic-mode-only" aria-label="Prancheta e Grade">
         <div class="top-doc-group" aria-label="Prancheta">
           <span class="top-doc-group-label">Prancheta</span>
-          <label class="top-doc-field is-wide" title="Largura da Prancheta (px)"><span>L</span><input id="topCanvasW" type="number" min="100" max="4096" step="50" value="600" data-sint="1" data-doc-proxy="canvasW" aria-label="Largura da prancheta em pixels"><span class="top-doc-unit" aria-hidden="true">px</span></label>
-          <label class="top-doc-field is-wide" title="Altura da Prancheta (px)"><span>A</span><input id="topCanvasH" type="number" min="100" max="4096" step="50" value="600" data-sint="1" data-doc-proxy="canvasH" aria-label="Altura da prancheta em pixels"><span class="top-doc-unit" aria-hidden="true">px</span></label>
+          <div class="top-doc-field is-wide" title="Largura da Prancheta (px)">
+            <label class="top-doc-prefix" for="topCanvasW">L</label>
+            <input id="topCanvasW" type="number" min="100" max="4096" step="50" value="600" data-sint="1" data-doc-proxy="canvasW" aria-label="Largura da prancheta em pixels">
+            <span class="top-doc-unit" aria-hidden="true">px</span>
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topCanvasW" data-step-dir="-1" tabindex="-1" title="Diminuir Largura" aria-label="Diminuir Largura"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topCanvasW" data-step-dir="1" tabindex="-1" title="Aumentar Largura" aria-label="Aumentar Largura"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
+          <div class="top-doc-field is-wide" title="Altura da Prancheta (px)">
+            <label class="top-doc-prefix" for="topCanvasH">A</label>
+            <input id="topCanvasH" type="number" min="100" max="4096" step="50" value="600" data-sint="1" data-doc-proxy="canvasH" aria-label="Altura da prancheta em pixels">
+            <span class="top-doc-unit" aria-hidden="true">px</span>
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topCanvasH" data-step-dir="-1" tabindex="-1" title="Diminuir Altura" aria-label="Diminuir Altura"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topCanvasH" data-step-dir="1" tabindex="-1" title="Aumentar Altura" aria-label="Aumentar Altura"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
           <div class="document-tools" role="group" aria-label="Ações da prancheta">
             <button type="button" class="icon-btn document-tool" data-doc-action="btnSwapCanvasSize" title="Inverter Largura e Altura (L / A)" aria-label="Inverter Largura e Altura (L / A)"><span class="icon-slot" data-icon-slot="swap"></span></button>
             <button type="button" id="topBtnLockCanvasRatio" class="icon-btn document-tool" data-doc-action="btnLockCanvasRatio" aria-pressed="false" title="Travar Proporção da Prancheta" aria-label="Travar Proporção da Prancheta"><span class="icon-slot" data-icon-slot="unlock"></span></button>
@@ -153,9 +173,30 @@
         <div class="bar-divider" aria-hidden="true"></div>
         <div class="top-doc-group" aria-label="Grade">
           <span class="top-doc-group-label">Grade</span>
-          <label class="top-doc-field" title="Linhas de Blocos (Rows)"><span>R</span><input id="topGridRows" type="number" min="1" max="32" step="1" value="3" data-sint="1" data-doc-proxy="gridRows" aria-label="Linhas da grade em blocos"></label>
-          <label class="top-doc-field" title="Colunas de Blocos (Cols)"><span>C</span><input id="topGridCols" type="number" min="1" max="32" step="1" value="3" data-sint="1" data-doc-proxy="gridCols" aria-label="Colunas da grade em blocos"></label>
-          <label class="top-doc-field" title="Peças por lado do bloco"><span class="icon-slot" data-icon-slot="blocks" data-icon-size="12" aria-hidden="true"></span><input id="topSubdivision" type="number" min="2" max="8" step="2" value="4" data-sint="1" data-doc-proxy="subdivisionInput" aria-label="Peças por lado do bloco"></label>
+          <div class="top-doc-field" title="Linhas de Blocos (Rows)">
+            <label class="top-doc-prefix" for="topGridRows">R</label>
+            <input id="topGridRows" type="number" min="1" max="32" step="1" value="3" data-sint="1" data-doc-proxy="gridRows" aria-label="Linhas da grade em blocos">
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topGridRows" data-step-dir="-1" tabindex="-1" title="Menos Linhas" aria-label="Menos Linhas"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topGridRows" data-step-dir="1" tabindex="-1" title="Mais Linhas" aria-label="Mais Linhas"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
+          <div class="top-doc-field" title="Colunas de Blocos (Cols)">
+            <label class="top-doc-prefix" for="topGridCols">C</label>
+            <input id="topGridCols" type="number" min="1" max="32" step="1" value="3" data-sint="1" data-doc-proxy="gridCols" aria-label="Colunas da grade em blocos">
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topGridCols" data-step-dir="-1" tabindex="-1" title="Menos Colunas" aria-label="Menos Colunas"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topGridCols" data-step-dir="1" tabindex="-1" title="Mais Colunas" aria-label="Mais Colunas"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
+          <div class="top-doc-field" title="Peças por lado do bloco">
+            <label class="top-doc-prefix" for="topSubdivision"><span class="icon-slot" data-icon-slot="blocks" data-icon-size="12" aria-hidden="true"></span></label>
+            <input id="topSubdivision" type="number" min="2" max="8" step="2" value="4" data-sint="1" data-doc-proxy="subdivisionInput" aria-label="Peças por lado do bloco">
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topSubdivision" data-step-dir="-1" tabindex="-1" title="Diminuir Divisão" aria-label="Diminuir Divisão"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topSubdivision" data-step-dir="1" tabindex="-1" title="Aumentar Divisão" aria-label="Aumentar Divisão"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
           <div class="document-tools" role="group" aria-label="Ações da grade">
             <button type="button" class="icon-btn document-tool" data-doc-action="btnSwapGridSize" title="Inverter Linhas e Colunas" aria-label="Inverter Linhas e Colunas"><span class="icon-slot" data-icon-slot="swap"></span></button>
             <button type="button" id="topBtnLockGridRatio" class="icon-btn document-tool" data-doc-action="btnLockGridRatio" aria-pressed="false" title="Travar Proporção da Grade" aria-label="Travar Proporção da Grade"><span class="icon-slot" data-icon-slot="unlock"></span></button>
@@ -164,8 +205,24 @@
         </div>
         <div class="bar-divider" aria-hidden="true"></div>
         <div class="top-doc-group" aria-label="Margem e espaçamento">
-          <label class="top-doc-field" title="Margem Externa da Prancheta (px)"><span>M</span><input id="topGridMargin" type="number" min="0" max="500" step="4" value="24" data-sint="1" data-doc-proxy="gridMargin" aria-label="Margem externa em pixels"><span class="top-doc-unit" aria-hidden="true">px</span></label>
-          <label class="top-doc-field" title="Espaçamento Interno dos Azulejos (%)"><span>P</span><input id="topPadding" type="number" min="0" max="25" step="1" value="5" data-sint="1" data-doc-proxy="paddingInput" aria-label="Espaçamento interno em porcentagem"><span class="top-doc-unit" aria-hidden="true">%</span></label>
+          <div class="top-doc-field" title="Margem Externa da Prancheta (px)">
+            <label class="top-doc-prefix" for="topGridMargin">M</label>
+            <input id="topGridMargin" type="number" min="0" max="500" step="4" value="24" data-sint="1" data-doc-proxy="gridMargin" aria-label="Margem externa em pixels">
+            <span class="top-doc-unit" aria-hidden="true">px</span>
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topGridMargin" data-step-dir="-1" tabindex="-1" title="Diminuir Margem" aria-label="Diminuir Margem"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topGridMargin" data-step-dir="1" tabindex="-1" title="Aumentar Margem" aria-label="Aumentar Margem"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
+          <div class="top-doc-field" title="Espaçamento Interno dos Azulejos (%)">
+            <label class="top-doc-prefix" for="topPadding">P</label>
+            <input id="topPadding" type="number" min="0" max="25" step="1" value="5" data-sint="1" data-doc-proxy="paddingInput" aria-label="Espaçamento interno em porcentagem">
+            <span class="top-doc-unit" aria-hidden="true">%</span>
+            <div class="chip-steppers">
+              <button type="button" class="step-btn" data-step-target="topPadding" data-step-dir="-1" tabindex="-1" title="Diminuir Espaçamento" aria-label="Diminuir Espaçamento"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+              <button type="button" class="step-btn" data-step-target="topPadding" data-step-dir="1" tabindex="-1" title="Aumentar Espaçamento" aria-label="Aumentar Espaçamento"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -280,6 +337,7 @@
       <div id="topBarTilesControls" class="bar-group tiles-mode-only" aria-label="Controles da Prancheta de Peças">
         <span id="tileStudioActiveBadge" class="tile-studio-origin-badge">Padrão #0</span>
         <span id="tileStudioActiveName" class="tile-studio-active-name">Arco de Fita</span>
+        <button type="button" id="btnTileTopNew" class="bar-action-btn icon-only" title="Nova peça" aria-label="Nova peça"><span class="icon-slot" data-icon-slot="plus"></span><span class="icon-label">Nova peça</span></button>
         <button type="button" id="btnTileTopDuplicate" class="bar-action-btn tile-dup-accent-btn icon-only" title="Criar cópia" aria-label="Criar cópia"><span class="icon-slot" data-icon-slot="copy"></span><span class="icon-label"><span>Criar cópia editável</span></span></button>
         <div class="vec-undo-group" role="group" aria-label="Desfazer e Refazer na Peça">
           <button type="button" id="btnVecUndo" class="icon-btn" title="Desfazer (Ctrl+Z)" disabled aria-label="Desfazer (Ctrl+Z)"><span class="icon-slot" data-icon-slot="undo"></span></button>
@@ -814,7 +872,15 @@
               <button type="button" id="btnNextSeed" class="sidebar-seed-nav-btn" title="Próxima Geração (Seta Direita)" aria-label="Próxima Geração" disabled><span class="icon-slot" data-icon-slot="right"></span></button>
             </div>
           </div>
-          <section id="topLayoutControls" class="mosaic-mode-only" aria-label="Divisão e encaixe"><div class="prop-section edge-match-section"><div class="prop-label-row"><div class="prop-label-with-info"><label class="edge-match-toggle" for="toggleEdgeMatch" title="Encaixe por bordas"><span class="edge-match-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="edgeJoin" data-icon-size="18"></span></span><span class="edge-match-title">Encaixe</span><input type="checkbox" id="toggleEdgeMatch"><span class="spectrum-switch" aria-hidden="true"><span class="spectrum-switch-thumb"></span></span></label><button type="button" class="info-btn" data-info-topic="edge-match" aria-label="Saiba mais sobre encaixe por bordas" aria-haspopup="dialog" aria-controls="infoPopover" aria-expanded="false">i</button></div></div><label class="edge-variability-control" for="edgeVariabilityInput" title="Variabilidade do encaixe"><span class="edge-variability-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="variability" data-icon-size="14"></span></span><span class="edge-variability-title">Variedade</span><input type="number" id="edgeVariabilityInput" min="0" max="100" step="5" value="30" aria-label="Variabilidade do encaixe"><span class="edge-variability-unit" aria-hidden="true">%</span><button type="button" class="brush-field-step" data-brush-field="edgeVariabilityInput" data-brush-step="-1" aria-label="Diminuir" title="Diminuir"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button><button type="button" class="brush-field-step" data-brush-field="edgeVariabilityInput" data-brush-step="1" aria-label="Aumentar" title="Aumentar"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button><output id="edgeVariabilityValue" class="edge-variability-value" for="edgeVariabilityInput">30%</output></label></div></section>
+          <section id="topLayoutControls" class="mosaic-mode-only" aria-label="Método de geração">
+            <div class="dock-method-strip">
+              <div class="segmented-control method-segmented" id="topMethodControl" role="group" aria-label="Método de geração">
+                <button type="button" class="seg-btn active" data-gen-mode="classic" aria-pressed="true" title="Sorteio livre por peças"><span class="icon-slot" data-icon-slot="dice" data-icon-size="14"></span><span>Sorteio</span></button>
+                <button type="button" class="seg-btn" data-gen-mode="edge_match" aria-pressed="false" title="Encaixe contínuo por bordas"><span class="icon-slot" data-icon-slot="edgeJoin" data-icon-size="14"></span><span>Encaixe</span></button>
+                <button type="button" class="seg-btn" data-gen-mode="circuits" aria-pressed="false" title="Circuitos fechados, tramas e focos"><span class="icon-slot" data-icon-slot="circuits" data-icon-size="14"></span><span>Circuitos</span></button>
+              </div>
+            </div>
+          </section>
         </section>
 
         <!-- ================================================================
@@ -822,11 +888,12 @@
              ================================================================ -->
         <div id="dock-workspace-generate" class="dock-workspace-pane">
 
-          <!-- GRUPO SUPERIOR: Simetria e Escopo em abas -->
+          <!-- GRUPO SUPERIOR: Simetria, Método e Escopo em abas -->
           <section id="panelSymmetryGroup" class="dock-properties-group">
             <div class="dock-subtabs">
-              <div id="propertiesTabs" class="dock-subtabs-list" role="tablist" aria-label="Painéis de estrutura e escopo">
+              <div id="propertiesTabs" class="dock-subtabs-list" role="tablist" aria-label="Painéis de estrutura, método e escopo">
                 <button type="button" id="propsTabSymmetry" class="dock-subtab active" role="tab" aria-selected="true" aria-controls="panel-symmetry" tabindex="0" title="Simetria &amp; Estrutura">Simetria</button>
+                <button type="button" id="propsTabGenerator" class="dock-subtab" role="tab" aria-selected="false" aria-controls="panel-generator" tabindex="-1" title="Método e ajustes de geração">Método</button>
                 <button type="button" id="propsTabScope" class="dock-subtab" role="tab" aria-selected="false" aria-controls="panel-edit-scope" tabindex="-1" title="Escopo de edição">Escopo</button>
               </div>
               <div class="edit-undo-bar">
@@ -873,6 +940,7 @@
                   <option value="kaleidoscope">Caleidoscópio</option>
                   <option value="rotational_c4">Rotacional</option>
                   <option value="bilateral_d2">Bilateral</option>
+                  <option value="none">Livre</option>
                 </select>
                 <div id="blockSymmetryGrid" class="block-sym-pill-grid">
                   <!-- Populated by JS -->
@@ -947,6 +1015,57 @@
 
             </div>
           </section>
+
+          <section class="dock-panel hidden" id="panel-generator" role="tabpanel" aria-labelledby="propsTabGenerator">
+            <div class="panel-body" id="panelGeneratorBody">
+              <section class="prop-section generator-params-section" id="generatorParamsSection" aria-label="Ajustes de geração">
+                <div class="prop-label-row">
+                  <div class="prop-label-with-info">
+                    <label class="prop-label" title="Parâmetros de síntese e variedade">Ajustes</label>
+                    <button type="button" class="info-btn" data-info-topic="generation-methods" aria-label="Saiba mais sobre métodos e ajustes" aria-haspopup="dialog" aria-controls="infoPopover" aria-expanded="false">i</button>
+                  </div>
+                </div>
+                <div class="document-fields generator-param-fields">
+                  <label class="document-field generator-param-field edge-variability-control" id="edgeVariabilityField" for="edgeVariabilityInput" title="Variabilidade do encaixe">
+                    <span class="edge-variability-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="variability" data-icon-size="14"></span></span>
+                    <span class="edge-variability-title">Variedade</span>
+                    <input type="number" id="edgeVariabilityInput" min="0" max="100" step="5" value="30" aria-label="Variabilidade do encaixe">
+                    <span class="edge-variability-unit" aria-hidden="true">%</span>
+                    <button type="button" class="brush-field-step" data-brush-field="edgeVariabilityInput" data-brush-step="-1" aria-label="Diminuir" title="Diminuir"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+                    <button type="button" class="brush-field-step" data-brush-field="edgeVariabilityInput" data-brush-step="1" aria-label="Aumentar" title="Aumentar"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+                    <output id="edgeVariabilityValue" class="edge-variability-value hidden" for="edgeVariabilityInput" hidden>30%</output>
+                  </label>
+                  <label class="document-field generator-param-field" id="circuitClosureField" for="circuitClosureInput" title="Fechamento de circuitos e meandros">
+                    <span class="generator-param-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="loopClose" data-icon-size="14"></span></span>
+                    <span class="generator-param-title">Fecho</span>
+                    <input type="number" id="circuitClosureInput" min="0" max="100" step="5" value="80" aria-label="Fechamento de circuitos">
+                    <span class="generator-param-unit" aria-hidden="true">%</span>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitClosureInput" data-brush-step="-1" aria-label="Diminuir" title="Diminuir"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitClosureInput" data-brush-step="1" aria-label="Aumentar" title="Aumentar"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+                    <output id="circuitClosureValue" class="edge-variability-value hidden" for="circuitClosureInput" hidden>80%</output>
+                  </label>
+                  <label class="document-field generator-param-field" id="circuitWeaveField" for="circuitWeaveInput" title="Entrelaçamento de pontes sobre e sob">
+                    <span class="generator-param-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="weave" data-icon-size="14"></span></span>
+                    <span class="generator-param-title">Trama</span>
+                    <input type="number" id="circuitWeaveInput" min="0" max="100" step="5" value="65" aria-label="Densidade de entrelaçamento">
+                    <span class="generator-param-unit" aria-hidden="true">%</span>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitWeaveInput" data-brush-step="-1" aria-label="Diminuir" title="Diminuir"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitWeaveInput" data-brush-step="1" aria-label="Aumentar" title="Aumentar"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+                    <output id="circuitWeaveValue" class="edge-variability-value hidden" for="circuitWeaveInput" hidden>65%</output>
+                  </label>
+                  <label class="document-field generator-param-field" id="circuitFocalField" for="circuitFocalInput" title="Motivos focais e pétalas nos vãos">
+                    <span class="generator-param-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="focal" data-icon-size="14"></span></span>
+                    <span class="generator-param-title">Focos</span>
+                    <input type="number" id="circuitFocalInput" min="0" max="100" step="5" value="55" aria-label="Motivos focais nos vãos">
+                    <span class="generator-param-unit" aria-hidden="true">%</span>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitFocalInput" data-brush-step="-1" aria-label="Diminuir" title="Diminuir"><span class="icon-slot" data-icon-slot="minus" data-icon-size="12"></span></button>
+                    <button type="button" class="brush-field-step" data-brush-field="circuitFocalInput" data-brush-step="1" aria-label="Aumentar" title="Aumentar"><span class="icon-slot" data-icon-slot="plus" data-icon-size="12"></span></button>
+                    <output id="circuitFocalValue" class="edge-variability-value hidden" for="circuitFocalInput" hidden>55%</output>
+                  </label>
+                </div>
+              </section>
+            </div>
+          </section>
           </section>
 
           <section class="dock-panel dock-panel-flex" id="panel-edit-brush">
@@ -991,6 +1110,18 @@
 
           </div>
 
+          <section id="dock-piece-header" class="dock-piece-header" aria-label="Peça ativa">
+            <div class="dock-piece-identity">
+              <input type="text" id="tileDockNameInput" class="dock-piece-name-input" maxlength="48" placeholder="Nome da peça" aria-label="Nome da peça" title="Nome da peça" autocomplete="off">
+              <button type="button" id="btnTileDockRename" class="mini-btn dock-piece-icon-btn icon-only" title="Renomear peça" aria-label="Renomear peça"><span class="icon-slot" data-icon-slot="rename" data-icon-size="14"></span><span class="icon-label">Renomear</span></button>
+              <span id="tileDockIdBadge" class="panel-counter-pill">#0</span>
+            </div>
+            <div class="dock-piece-actions" role="group" aria-label="Ações da peça">
+              <button type="button" id="btnTileDockNew" class="mini-btn dock-piece-new-btn" title="Nova peça" aria-label="Nova peça"><span class="icon-slot" data-icon-slot="plus" data-icon-size="14"></span><span>Nova peça</span></button>
+              <button type="button" id="btnTileDockSave" class="mini-btn dock-piece-save-btn" title="Salvar peça (Ctrl+S)" aria-label="Salvar peça"><span class="dock-piece-save-icon" aria-hidden="true"><span class="icon-slot" data-icon-slot="save" data-icon-size="14"></span></span><span class="dock-piece-save-label">Salvar</span></button>
+              <button type="button" id="btnTileDockDuplicate" class="mini-btn dock-piece-icon-btn icon-only" title="Criar cópia editável" aria-label="Criar cópia editável"><span class="icon-slot" data-icon-slot="copy" data-icon-size="14"></span><span class="icon-label">Duplicar</span></button>
+            </div>
+          </section>
 
           <!-- TILES PANEL 0: PROPRIEDADES & ALINHAMENTO DO EDITOR VETORIAL (Fase C) -->
           <section class="dock-panel" id="panel-tile-shape-props">
@@ -1187,31 +1318,31 @@
 
   <!-- Core Modules -->
   <script src="core/d4_symmetry.js?v=20261125-v3-fix"></script>
-  <script src="core/vector_renderer.js?v=20261125-v3-fix"></script>
+  <script src="core/vector_renderer.js?v=20261127-circuits-v1"></script>
   <script src="core/d4_detect.js?v=20261125-v3-fix"></script>
   <script src="core/tile_library.js?v=20261125-v3-fix"></script>
   <script src="core/library_compiler.js?v=20261125-v3-fix"></script>
   <script src="core/save_status.js?v=20261125-v3-fix"></script>
   <script src="core/library_store.js?v=20261125-v3-fix"></script>
   <script src="core/tile_registry.js?v=20261125-v3-fix"></script>
-  <script src="core/tile_edge_signatures.js?v=20261125-v3-fix"></script>
-  <script src="core/mosaic_engine.js?v=20261125-v3-fix"></script>
+  <script src="core/tile_edge_signatures.js?v=20261127-circuits-v1"></script>
+  <script src="core/mosaic_engine.js?v=20261127-circuits-v1"></script>
   <script src="core/state_persistence.js?v=20261125-v3-fix"></script>
   <script src="core/history_nav.js?v=20261125-v3-fix"></script>
-  <script src="core/document_snapshot.js?v=20261125-v3-fix"></script>
+  <script src="core/document_snapshot.js?v=20261127-circuits-v1"></script>
   <script src="core/spout_output.js?v=20261125-v3-fix"></script>
-  <script src="core/ui_format.js?v=20261125-v3-fix"></script>
+  <script src="core/ui_format.js?v=20261127-circuits-v1"></script>
   <script src="core/studio_commands.js?v=20261125-v3-fix"></script>
-  <script src="core/ui_fields.js?v=20261125-v3-fix"></script>
+  <script src="core/ui_fields.js?v=20261127-circuits-v1"></script>
   <script src="core/ui_tool_flyouts.js?v=20261125-v3-fix"></script>
-  <script src="ui_info.js?v=20261125-v3-fix"></script>
+  <script src="ui_info.js?v=20261127-circuits-v1"></script>
   <script src="core/vector_editor.js?v=20261125-v3-fix"></script>
   <script src="core/vector_boolean.js?v=20261125-v3-fix"></script>
   <script src="core/subtile_studio_ui.js?v=20261125-v3-fix2"></script>
   <script src="core/library_export.js?v=20261125-v3-fix"></script>
   <script src="core/workspace_navigation.js?v=20261125-v3-fix2"></script>
   <!-- Main Studio Controller -->
-  <script src="sketch.js?v=20261125-v3-fix4"></script>
+  <script src="sketch.js?v=20261127-circuits-v2"></script>
   <!-- Progressive Disclosure Popover and Accessible Tooltip -->
   <div id="infoPopover" class="info-popover hidden" role="dialog" aria-modal="false" aria-labelledby="infoPopoverTitle">
     <div class="info-popover-header">

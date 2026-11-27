@@ -31,11 +31,13 @@
     }
   }
 
-  const EDGE_SIGNATURE_VERSION = 1;
+  const EDGE_SIGNATURE_VERSION = 2;
   const EDGE_RESOLUTION = 64;   // samples per side
   const REGION_GRID = 32;       // occupancy grid used to label connected regions
   const TILE_SIZE = 1000;       // logical tile side used for sampling
   const EDGE_INSET = TILE_SIZE * 0.0015; // probe just inside the exact border
+  const INNER_INSET = TILE_SIZE * 0.055; // secondary normal probe to reject tangential touches
+  const PORT_QUANT = 24;        // quantization grid for port signature clustering
   const STROKE_EPS = 0.5;
   const SIDES = ['left', 'right', 'top', 'bottom'];
 
@@ -43,6 +45,7 @@
   let nextSideCacheId = 1;
   const tileProfileCache = new Map();
   const orientedProfileCache = new Map();
+  const topologyCache = new Map();
   // scoreCache[a.cacheId][b.cacheId] = score. The masks are symmetric, so both
   // directions are stored and repeated candidate evaluations become Map hits.
   const scoreCache = new Map();
@@ -58,6 +61,7 @@
     if (rev !== cacheRevision) {
       tileProfileCache.clear();
       orientedProfileCache.clear();
+      topologyCache.clear();
       scoreCache.clear();
       cacheRevision = rev;
     }
@@ -381,13 +385,32 @@
     const cell = TILE_SIZE / n;
     const half = TILE_SIZE / 2;
     const ink = new Uint8Array(n * n);
+    let inkCells = 0;
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
         const x = -half + (c + 0.5) * cell;
         const y = -half + (r + 0.5) * cell;
-        ink[r * n + c] = pointInRecorder(rec, x, y) ? 1 : 0;
+        const hit = pointInRecorder(rec, x, y) ? 1 : 0;
+        ink[r * n + c] = hit;
+        inkCells += hit;
       }
     }
+    const inkFraction = inkCells / (n * n);
+    const qSize = Math.floor(n / 3);
+    const qArea = qSize * qSize;
+    const sumQuad = (r0, c0) => {
+      let s = 0;
+      for (let r = r0; r < r0 + qSize; r++) {
+        for (let c = c0; c < c0 + qSize; c++) s += ink[r * n + c];
+      }
+      return qArea ? s / qArea : 0;
+    };
+    const cornerInk = {
+      tl: sumQuad(0, 0),
+      tr: sumQuad(0, n - qSize),
+      bl: sumQuad(n - qSize, 0),
+      br: sumQuad(n - qSize, n - qSize)
+    };
 
     const labels = new Int16Array(n * n);
     labels.fill(-1);
@@ -428,7 +451,7 @@
       tags.push(`${kind ? 'F' : 'B'}:${ordered || 'I'}`);
     }
 
-    return { n, labels, tags };
+    return { n, labels, tags, ink, inkFraction, cornerInk };
   }
 
   function sideRegionTag(region, side, t) {
@@ -444,6 +467,21 @@
     return label >= 0 ? region.tags[label] : '?';
   }
 
+  function sideInnerRegionLabel(region, side, t) {
+    const n = region.n;
+    const idx = clamp(Math.floor(t * n), 0, n - 1);
+    const depth = clamp(Math.round((INNER_INSET / TILE_SIZE) * n), 1, Math.floor(n / 4));
+    let r = idx;
+    let c = idx;
+    if (side === 'left') { r = idx; c = depth; }
+    else if (side === 'right') { r = idx; c = n - 1 - depth; }
+    else if (side === 'top') { r = depth; c = idx; }
+    else { r = n - 1 - depth; c = idx; }
+    const label = region.labels[r * n + c];
+    if (label < 0 || !region.ink[r * n + c]) return -1;
+    return label;
+  }
+
   // ---------------------------------------------------------------------------
   // Side signatures
   // ---------------------------------------------------------------------------
@@ -455,6 +493,15 @@
     if (side === 'right') return [half - EDGE_INSET, p];
     if (side === 'top') return [p, -half + EDGE_INSET];
     return [p, half - EDGE_INSET];
+  }
+
+  function sideInnerSamplePoint(side, t) {
+    const half = TILE_SIZE / 2;
+    const p = -half + EDGE_INSET + t * (TILE_SIZE - EDGE_INSET * 2);
+    if (side === 'left') return [-half + INNER_INSET, p];
+    if (side === 'right') return [half - INNER_INSET, p];
+    if (side === 'top') return [p, -half + INNER_INSET];
+    return [p, half - INNER_INSET];
   }
 
   function blurBits(bits, radius) {
@@ -496,7 +543,88 @@
     return intervals.map(([a, b]) => `${a.toFixed(4)}-${b.toFixed(4)}`).join(',');
   }
 
-  function buildSide(bits, regionRuns) {
+  function reversePortSig(portSig) {
+    if (!portSig || portSig === '0' || portSig === 'FULL') return portSig || '0';
+    return portSig
+      .split(',')
+      .map((pair) => {
+        const parts = pair.split('-').map(Number);
+        return [PORT_QUANT - parts[1], PORT_QUANT - parts[0]];
+      })
+      .reverse()
+      .map(([a, b]) => `${a}-${b}`)
+      .join(',');
+  }
+
+  function computeGrammarKey(portSig) {
+    if (!portSig || portSig === '0' || portSig === 'FULL') return portSig || '0';
+    const rev = reversePortSig(portSig);
+    return portSig <= rev ? portSig : rev;
+  }
+
+  function classifySidePort(bits, fillIntervals, coverage, innerBits) {
+    if (!innerBits || coverage < 0.03) {
+      return { sideKind: 'NONE', portSig: '0', grammarKey: '0', structuralIntervals: [] };
+    }
+    let innerCount = 0;
+    for (let i = 0; i < innerBits.length; i++) innerCount += innerBits[i] ? 1 : 0;
+    const innerCov = innerCount / innerBits.length;
+    if (innerCov < 0.02) {
+      return { sideKind: 'NONE', portSig: '0', grammarKey: '0', structuralIntervals: [] };
+    }
+
+    if (coverage >= 0.92 && fillIntervals.length === 1 &&
+      fillIntervals[0][0] <= 0.04 && fillIntervals[0][1] >= 0.96 && innerCov >= 0.35) {
+      return {
+        sideKind: 'WALL',
+        portSig: 'FULL',
+        grammarKey: 'FULL',
+        structuralIntervals: [[0, 1]]
+      };
+    }
+
+    const structuralIntervals = [];
+    const quantIntervals = [];
+    for (const [a, b] of fillIntervals) {
+      if (b - a < 0.055) continue;
+      const i0 = clamp(Math.floor(a * innerBits.length), 0, innerBits.length - 1);
+      const i1 = clamp(Math.ceil(b * innerBits.length), i0 + 1, innerBits.length);
+      let hits = 0;
+      for (let i = i0; i < i1; i++) {
+        if (innerBits[i]) hits++;
+      }
+      if (hits === 0 || (hits / (i1 - i0)) < 0.35) continue;
+      structuralIntervals.push([a, b]);
+      const qa = clamp(Math.round(a * PORT_QUANT), 0, PORT_QUANT - 1);
+      const qb = clamp(Math.round(b * PORT_QUANT), qa + 1, PORT_QUANT);
+      if (quantIntervals.length && qa <= quantIntervals[quantIntervals.length - 1][1]) {
+        quantIntervals[quantIntervals.length - 1][1] = Math.max(quantIntervals[quantIntervals.length - 1][1], qb);
+      } else {
+        quantIntervals.push([qa, qb]);
+      }
+    }
+
+    if (quantIntervals.length === 0) {
+      return { sideKind: 'NONE', portSig: '0', grammarKey: '0', structuralIntervals: [] };
+    }
+    if (quantIntervals.length === 1 && quantIntervals[0][0] === 0 && quantIntervals[0][1] === PORT_QUANT) {
+      return {
+        sideKind: 'WALL',
+        portSig: 'FULL',
+        grammarKey: 'FULL',
+        structuralIntervals
+      };
+    }
+    const portSig = quantIntervals.map(([qa, qb]) => `${qa}-${qb}`).join(',');
+    return {
+      sideKind: 'PORT',
+      portSig,
+      grammarKey: computeGrammarKey(portSig),
+      structuralIntervals
+    };
+  }
+
+  function buildSide(bits, regionRuns, innerBits, componentLabels) {
     const runs = runsFromValues(bits, true);
     const fillIntervals = runs.filter((r) => r.ink).map((r) => [r.start, r.end]);
     const bgIntervals = runs.filter((r) => !r.ink).map((r) => [r.start, r.end]);
@@ -518,10 +646,12 @@
         else word1 |= (1 << (i - 32));
       }
     }
+    const portInfo = classifySidePort(bits, fillIntervals, coverage, innerBits || null);
 
     return {
       cacheId: nextSideCacheId++,
       bits,
+      innerBits: innerBits || null,
       softBits,
       bgBits,
       softBgBits,
@@ -533,6 +663,11 @@
       regionRuns: regionRuns || [],
       fillIntervals,
       bgIntervals,
+      sideKind: portInfo.sideKind,
+      portSig: portInfo.portSig,
+      grammarKey: portInfo.grammarKey,
+      structuralIntervals: portInfo.structuralIntervals,
+      componentLabels: Array.isArray(componentLabels) ? componentLabels : [],
       id: 'E' + hash32(patternKey + '#' + regionKey),
       fillId: 'F' + hash32(intervalKey(fillIntervals)),
       bgId: 'B' + hash32(intervalKey(bgIntervals))
@@ -542,10 +677,18 @@
   function emptyProfile(tileId) {
     const sides = {};
     for (const side of SIDES) {
-      sides[side] = buildSide(new Uint8Array(EDGE_RESOLUTION), []);
+      sides[side] = buildSide(new Uint8Array(EDGE_RESOLUTION), [], null, []);
       sides[side].emptyTile = true;
     }
-    return { tileId, version: EDGE_SIGNATURE_VERSION, resolution: EDGE_RESOLUTION, sides, empty: true };
+    return {
+      tileId,
+      version: EDGE_SIGNATURE_VERSION,
+      resolution: EDGE_RESOLUTION,
+      sides,
+      inkFraction: 0,
+      cornerInk: { tl: 0, tr: 0, bl: 0, br: 0 },
+      empty: true
+    };
   }
 
   function computeTileProfile(tileId) {
@@ -567,15 +710,29 @@
     const sides = {};
     for (const side of SIDES) {
       const bits = new Uint8Array(EDGE_RESOLUTION);
+      const innerBits = new Uint8Array(EDGE_RESOLUTION);
       const regionValues = [];
       for (let i = 0; i < EDGE_RESOLUTION; i++) {
         const t = (i + 0.5) / EDGE_RESOLUTION;
         const [x, y] = sideSamplePoint(side, t);
         bits[i] = pointInRecorder(rec, x, y) ? 1 : 0;
+        const [ix, iy] = sideInnerSamplePoint(side, t);
+        innerBits[i] = pointInRecorder(rec, ix, iy) ? 1 : 0;
         regionValues.push(sideRegionTag(region, side, t));
       }
-      sides[side] = buildSide(bits, runsFromValues(regionValues, false));
-      sides[side].emptyTile = isEmpty;
+      const sideTemp = buildSide(bits, runsFromValues(regionValues, false), innerBits, []);
+      const compSet = new Set();
+      for (const [a, b] of sideTemp.structuralIntervals) {
+        const samples = 5;
+        for (let k = 0; k < samples; k++) {
+          const t = a + ((k + 0.5) / samples) * (b - a);
+          const lbl = sideInnerRegionLabel(region, side, t);
+          if (lbl >= 0) compSet.add(lbl);
+        }
+      }
+      sideTemp.componentLabels = Array.from(compSet);
+      sideTemp.emptyTile = isEmpty;
+      sides[side] = sideTemp;
     }
 
     return {
@@ -583,6 +740,8 @@
       version: EDGE_SIGNATURE_VERSION,
       resolution: EDGE_RESOLUTION,
       sides,
+      inkFraction: region.inkFraction,
+      cornerInk: region.cornerInk,
       empty: isEmpty
     };
   }
@@ -618,6 +777,63 @@
     return { side: 'bottom', t: clamp((x + half) / TILE_SIZE, 0, 0.999999) };
   }
 
+  const SIDE_MIDPOINTS = {
+    L: [-TILE_SIZE / 2, 0],
+    R: [TILE_SIZE / 2, 0],
+    T: [0, -TILE_SIZE / 2],
+    B: [0, TILE_SIZE / 2]
+  };
+  const SIDE_NAME_TO_CHAR = { left: 'L', right: 'R', top: 'T', bottom: 'B' };
+
+  function transformRegionTag(tag, transformKey) {
+    if (!tag || tag === '?' || !transformKey || transformKey === 'id') return tag;
+    const colon = tag.indexOf(':');
+    if (colon < 0) return tag;
+    const prefix = tag.slice(0, colon);
+    const chars = tag.slice(colon + 1);
+    if (chars === 'I') return tag;
+    const mapped = new Set();
+    for (let i = 0; i < chars.length; i++) {
+      const mid = SIDE_MIDPOINTS[chars[i]];
+      if (!mid) continue;
+      const [nx, ny] = transformPoint(mid[0], mid[1], transformKey);
+      const ns = nearestSideAndT(nx, ny).side;
+      mapped.add(SIDE_NAME_TO_CHAR[ns]);
+    }
+    const ordered = ['L', 'R', 'T', 'B'].filter((c) => mapped.has(c)).join('');
+    return `${prefix}:${ordered || 'I'}`;
+  }
+
+  function lookupRegionTagAt(sideObj, t) {
+    const runs = sideObj && sideObj.regionRuns;
+    if (!runs || runs.length === 0) return '?';
+    for (let i = 0; i < runs.length; i++) {
+      if (t >= runs[i].start && (t <= runs[i].end || i === runs.length - 1)) {
+        return runs[i].ink;
+      }
+    }
+    return runs[runs.length - 1].ink;
+  }
+
+  function transformCornerInk(cornerInk, transformKey) {
+    if (!cornerInk) return { tl: 0, tr: 0, bl: 0, br: 0 };
+    if (!transformKey || transformKey === 'id') return Object.assign({}, cornerInk);
+    const inv = d4 && typeof d4.invertD4 === 'function' ? d4.invertD4(transformKey) : 'id';
+    const corners = {
+      tl: [-0.35 * TILE_SIZE, -0.35 * TILE_SIZE],
+      tr: [0.35 * TILE_SIZE, -0.35 * TILE_SIZE],
+      bl: [-0.35 * TILE_SIZE, 0.35 * TILE_SIZE],
+      br: [0.35 * TILE_SIZE, 0.35 * TILE_SIZE]
+    };
+    const out = {};
+    for (const [name, [x, y]] of Object.entries(corners)) {
+      const [bx, by] = transformPoint(x, y, inv);
+      const srcName = (by < 0 ? 't' : 'b') + (bx < 0 ? 'l' : 'r');
+      out[name] = cornerInk[srcName] || 0;
+    }
+    return out;
+  }
+
   function getOrientedProfile(tileId, transformKey) {
     syncCacheRevision();
     const key = `${tileId}:${transformKey || 'id'}`;
@@ -634,15 +850,23 @@
     const sides = {};
     for (const targetSide of SIDES) {
       const bits = new Uint8Array(EDGE_RESOLUTION);
+      const innerBits = new Uint8Array(EDGE_RESOLUTION);
+      const regionValues = [];
+      let mappedSourceSide = targetSide;
       for (let i = 0; i < EDGE_RESOLUTION; i++) {
         const t = (i + 0.5) / EDGE_RESOLUTION;
         const [tx, ty] = sideSamplePoint(targetSide, t);
         const [bx, by] = transformPoint(tx, ty, inverse);
         const mapped = nearestSideAndT(bx, by);
+        if (i === Math.floor(EDGE_RESOLUTION / 2)) mappedSourceSide = mapped.side;
         const idx = clamp(Math.floor(mapped.t * EDGE_RESOLUTION), 0, EDGE_RESOLUTION - 1);
-        bits[i] = base.sides[mapped.side].bits[idx];
+        const srcSide = base.sides[mapped.side];
+        bits[i] = srcSide.bits[idx];
+        innerBits[i] = srcSide.innerBits ? srcSide.innerBits[idx] : 0;
+        regionValues.push(transformRegionTag(lookupRegionTagAt(srcSide, mapped.t), transformKey));
       }
-      sides[targetSide] = buildSide(bits, []);
+      const srcComps = base.sides[mappedSourceSide]?.componentLabels || [];
+      sides[targetSide] = buildSide(bits, runsFromValues(regionValues, false), innerBits, srcComps.slice());
       sides[targetSide].emptyTile = Boolean(base.empty);
     }
 
@@ -652,10 +876,246 @@
       resolution: EDGE_RESOLUTION,
       transform: transformKey,
       sides,
+      inkFraction: base.inkFraction || 0,
+      cornerInk: transformCornerInk(base.cornerInk, transformKey),
       empty: base.empty
     };
     orientedProfileCache.set(key, profile);
     return profile;
+  }
+
+  function setsOverlap(a, b) {
+    if (!a || !b || !a.length || !b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (b.includes(a[i])) return true;
+    }
+    return false;
+  }
+
+  function getTileTopology(tileId, transformKey = 'id') {
+    syncCacheRevision();
+    const key = `${tileId}:${transformKey || 'id'}`;
+    const cached = topologyCache.get(key);
+    if (cached) return cached;
+
+    const profile = getOrientedProfile(tileId, transformKey);
+    const portSides = [];
+    const wallSides = [];
+    const noneSides = [];
+    const sidePorts = {};
+    const grammarCount = new Map();
+
+    for (const side of SIDES) {
+      const s = profile.sides[side];
+      sidePorts[side] = {
+        sideKind: s.sideKind || 'NONE',
+        portSig: s.portSig || '0',
+        grammarKey: s.grammarKey || '0',
+        coverage: s.coverage || 0
+      };
+      if (s.sideKind === 'PORT') {
+        portSides.push(side);
+        grammarCount.set(s.grammarKey, (grammarCount.get(s.grammarKey) || 0) + 1);
+      } else if (s.sideKind === 'WALL') {
+        wallSides.push(side);
+      } else {
+        noneSides.push(side);
+      }
+    }
+
+    const grammarKeys = Array.from(grammarCount.keys()).sort();
+    let primaryGrammarKey = '0';
+    let bestCount = -1;
+    for (const gk of grammarKeys) {
+      const cnt = grammarCount.get(gk);
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        primaryGrammarKey = gk;
+      }
+    }
+
+    const degree = portSides.length;
+    let role = 'focal';
+    let isStraight = false;
+    let isCorner = false;
+    let isAdapter = false;
+    let canImplicitWeave = false;
+    let overpassAxis = null;
+    let crossingKind = null;
+    let isCornerPetal = false;
+    let petalCorner = null;
+
+    if (profile.empty) {
+      role = 'empty';
+    } else if (degree === 0) {
+      role = 'focal';
+      const ci = profile.cornerInk || { tl: 0, tr: 0, bl: 0, br: 0 };
+      const entries = Object.entries(ci).sort((a, b) => b[1] - a[1]);
+      const sumCorners = entries.reduce((acc, [, v]) => acc + v, 0);
+      if (entries[0] && entries[0][1] >= 0.04 && sumCorners > 0 && (entries[0][1] / sumCorners) >= 0.48) {
+        isCornerPetal = true;
+        petalCorner = entries[0][0];
+      }
+    } else if (degree === 1) {
+      role = 'terminal';
+    } else if (degree === 2) {
+      role = 'connector';
+      const hasL = portSides.includes('left');
+      const hasR = portSides.includes('right');
+      const hasT = portSides.includes('top');
+      const hasB = portSides.includes('bottom');
+      isStraight = (hasL && hasR) || (hasT && hasB);
+      isCorner = !isStraight;
+      isAdapter = grammarKeys.length > 1;
+      if (isStraight && wallSides.length === 2) {
+        const activeSide = hasL ? profile.sides.left : profile.sides.top;
+        if (activeSide.portSig && activeSide.portSig.includes(',')) {
+          canImplicitWeave = true;
+          overpassAxis = hasL ? 'h' : 'v';
+        }
+      }
+    } else if (degree === 3) {
+      role = 'junction';
+      isAdapter = grammarKeys.length > 1;
+    } else if (degree === 4) {
+      role = 'crossing';
+      const cL = profile.sides.left.componentLabels;
+      const cR = profile.sides.right.componentLabels;
+      const cT = profile.sides.top.componentLabels;
+      const cB = profile.sides.bottom.componentLabels;
+      const lrConnected = setsOverlap(cL, cR);
+      const tbConnected = setsOverlap(cT, cB);
+      const lrTouchesTb = setsOverlap(cL, cT) || setsOverlap(cL, cB) || setsOverlap(cR, cT) || setsOverlap(cR, cB);
+      if (lrConnected && !tbConnected && !lrTouchesTb) {
+        crossingKind = 'weave_explicit';
+        overpassAxis = 'h';
+      } else if (tbConnected && !lrConnected && !lrTouchesTb) {
+        crossingKind = 'weave_explicit';
+        overpassAxis = 'v';
+      } else if (!lrConnected && !tbConnected &&
+        ((setsOverlap(cL, cT) && setsOverlap(cR, cB) && !setsOverlap(cL, cB)) ||
+          (setsOverlap(cL, cB) && setsOverlap(cR, cT) && !setsOverlap(cL, cT)))) {
+        crossingKind = 'truchet_saddle';
+      } else {
+        crossingKind = 'cross_4way';
+      }
+    }
+
+    const topo = {
+      tileId,
+      transform: transformKey || 'id',
+      empty: Boolean(profile.empty),
+      role,
+      degree,
+      portSides,
+      wallSides,
+      noneSides,
+      sidePorts,
+      grammarKeys,
+      primaryGrammarKey,
+      isStraight,
+      isCorner,
+      isAdapter,
+      canImplicitWeave,
+      overpassAxis,
+      crossingKind,
+      isCornerPetal,
+      petalCorner,
+      inkFraction: profile.inkFraction || 0
+    };
+    topologyCache.set(key, topo);
+    return topo;
+  }
+
+  function analyzeCatalog(tileIds) {
+    syncCacheRevision();
+    const uniqueIds = Array.from(new Set(
+      (Array.isArray(tileIds) ? tileIds : []).filter((id) => Number.isInteger(id) && id >= 0)
+    )).sort((a, b) => a - b);
+
+    const grammars = new Map();
+    const focals = [];
+    const cornerPetals = [];
+    const adapters = [];
+    const byTileId = new Map();
+
+    const ensureGrammar = (gk) => {
+      if (!grammars.has(gk)) {
+        grammars.set(gk, {
+          grammarKey: gk,
+          tileIds: [],
+          connectors: [],
+          straights: [],
+          corners: [],
+          implicitWeaves: [],
+          explicitWeaves: [],
+          saddles: [],
+          crosses: [],
+          junctions: [],
+          terminals: [],
+          adapters: []
+        });
+      }
+      return grammars.get(gk);
+    };
+
+    for (const id of uniqueIds) {
+      const topo = getTileTopology(id, 'id');
+      byTileId.set(id, topo);
+      if (topo.empty) continue;
+      if (topo.role === 'focal') {
+        focals.push(id);
+        if (topo.isCornerPetal) cornerPetals.push(id);
+        continue;
+      }
+      for (const gk of topo.grammarKeys) {
+        const g = ensureGrammar(gk);
+        g.tileIds.push(id);
+        if (topo.role === 'connector') {
+          g.connectors.push(id);
+          if (topo.isStraight) g.straights.push(id);
+          if (topo.isCorner) g.corners.push(id);
+          if (topo.canImplicitWeave) g.implicitWeaves.push(id);
+          if (topo.isAdapter) g.adapters.push(id);
+        } else if (topo.role === 'crossing') {
+          if (topo.crossingKind === 'weave_explicit') g.explicitWeaves.push(id);
+          else if (topo.crossingKind === 'truchet_saddle') g.saddles.push(id);
+          else g.crosses.push(id);
+        } else if (topo.role === 'junction') {
+          g.junctions.push(id);
+          if (topo.isAdapter) g.adapters.push(id);
+        } else if (topo.role === 'terminal') {
+          g.terminals.push(id);
+        }
+      }
+      if (topo.isAdapter) adapters.push(id);
+    }
+
+    const rankedGrammars = Array.from(grammars.values())
+      .map((g) => {
+        const score =
+          (g.corners.length > 0 ? 4 : 0) +
+          (g.straights.length > 0 ? 3 : 0) +
+          (g.explicitWeaves.length > 0 ? 3 : 0) +
+          (g.implicitWeaves.length > 0 ? 2 : 0) +
+          (g.saddles.length > 0 ? 2 : 0) +
+          (g.crosses.length > 0 ? 1.5 : 0) +
+          (g.junctions.length > 0 ? 1.5 : 0) +
+          (g.terminals.length > 0 ? 0.8 : 0) +
+          Math.min(3, g.tileIds.length * 0.25);
+        return { ...g, score };
+      })
+      .sort((a, b) => b.score - a.score || a.grammarKey.localeCompare(b.grammarKey));
+
+    return {
+      tileIds: uniqueIds,
+      byTileId,
+      grammars,
+      rankedGrammars,
+      focals,
+      cornerPetals,
+      adapters
+    };
   }
 
   function getTileProfile(tileId) {
@@ -810,6 +1270,7 @@
   function clearCache() {
     tileProfileCache.clear();
     orientedProfileCache.clear();
+    topologyCache.clear();
     scoreCache.clear();
     cacheRevision = currentRevision();
   }
@@ -826,6 +1287,8 @@
     SIDES,
     getTileProfile,
     getOrientedProfile,
+    getTileTopology,
+    analyzeCatalog,
     scoreSide,
     hardIoU,
     softIoU,

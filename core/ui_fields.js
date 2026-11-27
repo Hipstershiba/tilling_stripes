@@ -1,7 +1,7 @@
 /** Accessible field names, numeric drafts and search feedback. No document state lives here. */
 (function (root) {
   const iconHtml = (name, size) => (root && root.UiFormat && typeof root.UiFormat.icon === 'function' ? root.UiFormat.icon(name, size) : '');
-  const integerIds = new Set(['canvasW', 'canvasH', 'gridRows', 'gridCols', 'gridMargin', 'paddingInput', 'seedInput', 'brushEditorRows', 'brushEditorCols', 'topBrushRows', 'topBrushCols']);
+  const integerIds = new Set(['canvasW', 'canvasH', 'gridRows', 'gridCols', 'gridMargin', 'paddingInput', 'seedInput', 'brushEditorRows', 'brushEditorCols', 'topBrushRows', 'topBrushCols', 'edgeVariabilityInput', 'circuitClosureInput', 'circuitWeaveInput', 'circuitFocalInput']);
   const propertyNames = {x: 'Posição X', y: 'Posição Y', cx: 'Centro X', cy: 'Centro Y',
     w: 'Largura', h: 'Altura', width: 'Largura', height: 'Altura', rx: 'Raio horizontal', ry: 'Raio vertical',
     x1: 'Ponto inicial X', y1: 'Ponto inicial Y', x2: 'Ponto final X', y2: 'Ponto final Y',
@@ -16,17 +16,19 @@
     return '';
   }
   function enhanceProperties(container) {
-    container.querySelectorAll('.vec-prop-field').forEach(group => {
+    container.querySelectorAll('.vec-prop-field').forEach((group, index) => {
       const label = group.querySelector('label'), field = group.querySelector('input, select');
       if (!label || !field) return;
       const key = field.dataset.sprop || field.dataset.sint || field.dataset.sdeg || field.dataset.sstr || field.dataset.tdef;
-      if (!field.id) field.id = `vecField-${key}`;
+      if (!field.id) field.id = key ? `vecField-${key}` : `vecField-placeholder-${index}`;
       label.htmlFor = field.id;
       if (field.id === 'vecPropStrokeW' && label.textContent !== 'Espess. %') label.textContent = 'Espess. %';
       const named = {vecPropNodeX: 'Nó X em unidades da peça', vecPropNodeY: 'Nó Y em unidades da peça',
         vecPropStrokeW: 'Espessura do traço em porcentagem da peça', vecPropStrokeCap: 'Ponta do traço', vecPropFillRule: 'Regra de preenchimento'};
       const coordinate = field.type === 'number' && !field.dataset.sint && !field.dataset.sdeg && !['starRatio','innerRatio','polygonSides','polygonStarRatio','arcInnerRatio'].includes(key);
-      const name = named[field.id] || `${propertyNames[key] || label.textContent.trim()}${coordinate ? ' em unidades da peça' : ''}`;
+      const existingLabel = typeof field.getAttribute === 'function' ? field.getAttribute('aria-label') : '';
+      const name = named[field.id]
+        || (!key && existingLabel ? existingLabel : `${propertyNames[key] || label.textContent.trim()}${coordinate ? ' em unidades da peça' : ''}`);
       field.setAttribute('aria-label', name);
       group.title = name;
       if (field.type === 'number' && !group.querySelector('.property-steppers')) {
@@ -164,6 +166,7 @@
     const dockHeader = doc.getElementById('pieceUseFooter');
     if (paintReturn && dockHeader) { paintReturn.classList.add('tiles-mode-only'); paintReturn.title = 'Usar peça no mosaico'; paintReturn.setAttribute('aria-label', paintReturn.title); dockHeader.appendChild(paintReturn); }
     const drafts = new WeakMap();
+    const enterCommitted = new WeakMap();
     doc.addEventListener('click', e => {
       const button = e.target.closest?.('[data-brush-step]');
       if (!button) return;
@@ -194,13 +197,18 @@
       feedback.classList.remove('hidden'); return false;
     }
     function cancel(field) { if (drafts.has(field)) field.value = drafts.get(field); onCancel(field); clear(field); }
-    doc.addEventListener('focusin', e => { const field = numeric(e); if (field) drafts.set(field, field.value); }, true);
-    doc.addEventListener('input', e => { const field = numeric(e); if (field && !validate(field)) e.stopImmediatePropagation(); }, true);
+    doc.addEventListener('focusin', e => { const field = numeric(e); if (field) { drafts.set(field, field.value); enterCommitted.delete(field); } }, true);
+    doc.addEventListener('input', e => { const field = numeric(e); if (field) { enterCommitted.delete(field); if (!validate(field)) e.stopImmediatePropagation(); } }, true);
     doc.addEventListener('change', e => {
       const field = numeric(e); if (!field) return;
       if (!validate(field)) { e.stopImmediatePropagation(); return; }
       // Native blur may emit change again after Enter's explicit confirmation.
-      if (drafts.get(field) === field.value) { e.stopImmediatePropagation(); return; }
+      if (enterCommitted.get(field) === field.value) {
+        enterCommitted.delete(field);
+        e.stopImmediatePropagation();
+        return;
+      }
+      enterCommitted.delete(field);
       drafts.set(field, field.value);
     }, true);
     doc.addEventListener('blur', e => { const field = numeric(e); if (field && numericError(field)) cancel(field); }, true);
@@ -210,6 +218,7 @@
       if (e.key === 'Escape') { cancel(field); return; }
       if (!validate(field)) return;
       if (field.value !== drafts.get(field)) field.dispatchEvent(new Event('change', {bubbles: true}));
+      enterCommitted.set(field, field.value);
       field.blur();
     }, true);
     const inspector = doc.getElementById('vecPropsContainer');

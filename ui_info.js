@@ -21,7 +21,8 @@
         "title": "Simetria do bloco",
         "body": [
             "Igual à composição: usa a mesma simetria do mosaico em cada bloco.",
-            "Independente: permite escolher outra simetria dentro dos blocos.",
+            "Livre (contínuo): desativa a divisão em blocos na geração e resolve a simetria diretamente sobre toda a grade, criando fluxos e mandalas contínuos.",
+            "Independente: permite escolher outra simetria dentro dos blocos (Mandala, Caleidoscópio, Rotacional ou Bilateral).",
             "Uma simetria interna diferente pode reduzir a simetria do resultado."
         ]
     },
@@ -95,6 +96,15 @@
             "Só as células canônicas dos blocos-fonte são escolhidas; as demais seguem sendo imagens D4.",
             "Variedade (0-100%) é a temperatura: 0% mantém a emenda mais fiel; valores altos aceitam emendas menos exatas para usar peças diferentes.",
             "Peças preservadas e a simetria da composição continuam valendo."
+        ]
+    },
+    'generation-methods': {
+        "title": "Métodos de geração",
+        "body": [
+            "Sorteio: preenche as células canônicas aleatoriamente dentro da simetria e das peças permitidas.",
+            "Encaixe: otimiza cada costura local para continuar fitas e fundos entre vizinhos.",
+            "Circuitos: sintetiza laços fechados contínuos, contornos escalonados, entrelaçamentos sobre/sob e focos nos vãos usando qualquer peça ativa (nativa ou customizada), além de respeitar as peças preservadas (F) como sementes de contorno.",
+            "Ajustes em Método: Variedade (0-100%), Fecho (laços contínuos e meandros), Trama (densidade de sobreposição) e Focos (pétalas/medalhões nos vãos)."
         ]
     },
     "d4-strict": {

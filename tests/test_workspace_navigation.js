@@ -165,6 +165,68 @@ fileNav.closeLibrary();
 assert.equal(viewBtns.find(b => b.dataset.studioView === 'tiles').getAttribute('aria-current'), 'page',
   'Closing Biblioteca on file:// must restore aria-current="page" to Peças');
 
+// Switching from Biblioteca directly to Mosaico (from Peças) or Peças (from Mosaico) via [data-studio-view] tabs.
+const tabBtns = ['mosaic', 'tiles', 'library'].map(v => {
+  const b = new Element(`tab-${v}`, 'BUTTON');
+  b.dataset = { studioView: v };
+  if (v === 'tiles') b.setAttribute('aria-current', 'page');
+  return b;
+});
+const switchNodes = Object.fromEntries(ids.map(id => [id, new Element(id)]));
+switchNodes['library-page'].hidden = true;
+switchNodes['library-page'].classList.add('hidden');
+const switchBody = new Element('body');
+switchBody.dataset = { studioMode: 'tiles' };
+const switchDoc = {
+  readyState: 'complete',
+  body: switchBody,
+  activeElement: new Element('tileControl', 'BUTTON'),
+  getElementById: id => switchNodes[id] || null,
+  querySelector: sel => tabBtns.find(b => sel.includes(`data-studio-view="${b.dataset.studioView}"`)) || null,
+  querySelectorAll: sel => (sel === '[data-studio-view]' ? tabBtns : sel === '.app-menu-trigger' ? [switchNodes['menu-file']] : []),
+  addEventListener: () => {}
+};
+let openTilesCalls = 0, closeTilesCalls = 0, navRefreshCalls = 0;
+const switchWin = {
+  location: { protocol: 'https:', pathname: '/studio', search: '', hash: '' },
+  history: { pushState() {}, replaceState() {} },
+  addEventListener: () => {},
+  TileRegistry: { getFamilyById: () => ({ name: 'Família A' }) },
+  SubtileStudioUI: {
+    state: { selectedFamilyId: 'family-A' },
+    prepareNavigation() {},
+    refresh() { navRefreshCalls++; },
+    openTilesStudio() { openTilesCalls++; switchBody.dataset.studioMode = 'tiles'; },
+    closeTilesStudio() { closeTilesCalls++; switchBody.dataset.studioMode = 'mosaic'; }
+  }
+};
+const switchCtx = { window: switchWin, document: switchDoc, module: { exports: {} } };
+vm.runInNewContext(fs.readFileSync(require.resolve('../core/workspace_navigation.js'), 'utf8'), switchCtx);
+const switchNav = switchCtx.module.exports;
+
+switchNav.openLibrary();
+assert.equal(switchNav.isLibraryOpen(), true);
+const refreshesAfterOpen = navRefreshCalls;
+tabBtns.find(b => b.dataset.studioView === 'mosaic').handlers.click();
+assert.equal(switchNav.isLibraryOpen(), false, 'Clicking Mosaico tab in Biblioteca must close Biblioteca');
+assert.equal(closeTilesCalls, 1, 'Switching from Biblioteca to Mosaico while in Peças must close Tiles Studio');
+assert.equal(openTilesCalls, 0);
+assert.equal(switchBody.dataset.studioMode, 'mosaic');
+assert.equal(navRefreshCalls, refreshesAfterOpen, 'Mode-switching closeLibrary must skip redundant pre-switch refresh');
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'mosaic').getAttribute('aria-current'), 'page');
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'tiles').getAttribute('aria-current'), null);
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'library').getAttribute('aria-current'), null);
+
+switchNav.openLibrary();
+assert.equal(switchNav.isLibraryOpen(), true);
+tabBtns.find(b => b.dataset.studioView === 'tiles').handlers.click();
+assert.equal(switchNav.isLibraryOpen(), false, 'Clicking Peças tab in Biblioteca must close Biblioteca');
+assert.equal(openTilesCalls, 1, 'Switching from Biblioteca to Peças while in Mosaico must open Tiles Studio');
+assert.equal(switchBody.dataset.studioMode, 'tiles');
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'tiles').getAttribute('aria-current'), 'page');
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'mosaic').getAttribute('aria-current'), null);
+assert.equal(tabBtns.find(b => b.dataset.studioView === 'library').getAttribute('aria-current'), null);
+
 console.log('✓ Library page preserves editor state, browser navigation, focus and input Escape behavior.');
 console.log('✓ Menu keyboard focus remains visible when every command is disabled.');
 console.log('✓ Ajuda e atalhos menu command stops propagation, opens shortcuts help, and Escape keeps Biblioteca open.');

@@ -17,6 +17,7 @@ const testSuites = [
   'test_mosaic_engine.js',
   'test_edge_signatures.js',
   'test_edge_match_generation.js',
+  'test_circuits_and_custom_tiles.js',
   'test_edge_match_ui.js',
 
   // 3. State Persistence & Quota (IndexedDB + localStorage)

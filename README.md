@@ -47,7 +47,7 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
 │   ├── library_compiler.js    # Compilador determinístico de mestres JSON em catálogos D4 e tabelas de remap
 │   ├── library_store.js       # Persistência híbrida (IDB + localStorage), CRUD de grupos/famílias e I/O JSON
 │   ├── tile_registry.js       # Fachada reativa do catálogo de tiles, famílias e mapas D4 (libraryRevision)
-│   ├── tile_edge_signatures.js # Pré-processamento de bordas: IDs de preenchimento/fundo por lado do subtile
+│   ├── tile_edge_signatures.js # Pré-processamento de bordas e classificador topológico universal (portas, weavings, terminais, focos)
 │   ├── vector_editor.js       # Motor vetorial interativo [-0.5, 0.5] (8 ferramentas, Bezier, snap, undo/redo)
 │   ├── vector_boolean.js      # Booleanas Paper.js headless, transformações D4 na seleção, camadas e I/O SVG
 │   ├── subtile_studio_ui.js   # Modo Estúdio de Subtiles (data-studio-mode="tiles"), grupos/famílias e preview D4
@@ -64,7 +64,7 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
 │   ├── ui_color_picker.js     # Seletor 2D HSB + RGB/HEX centralizado com prévia ao vivo e reversão em Escape/Cancelar
 │   ├── library_export.js      # Exportação filtrada por conjuntos (JSON editável e ZIP com SVGs)
 │   └── workspace_navigation.js # Menus globais, abas Mosaico/Peças/Biblioteca e rota dedicada #biblioteca
-├── tests/                     # Suíte com 60 testes automatizados em Node.js puro
+├── tests/                     # Suíte com 61 testes automatizados em Node.js puro
 ├── tools/                     # Bridge local WebSocket -> SpoutGL em Python e matriz de ícones (icon_board.html)
 ├── ui_info.js                 # Motor de divulgação progressiva (19 tópicos, popovers, <kbd> e tooltips ricos sem title nativo duplicado)
 ├── libraries/                 # Bibliotecas p5.min.js, simple-svg.js e paper-core.min.js (v0.12.18, booleanas)
@@ -85,7 +85,12 @@ O projeto é organizado de maneira estritamente modular, mantendo separação n�
   - `Caleidoscópio (Livre)`: Propagação geométrica nos 8 octantes sem restrição de invariância em eixos centrais ou diagonais, conferindo liberdade criativa total ao usuário.
   - `Giro Contínuo (C4)`: 4 quadrantes em giro rotacional contínuo de 90° ao redor do centro.
   - `Espelhamento Duplo (D2)`: Espelhamento bilateral nos eixos horizontal e vertical.
-- **Encaixe por Bordas (`#toggleEdgeMatch`)**: Novo modo de geração. Antes de montar o mosaico, cada tile é pré-processado em quatro assinaturas de borda (máscara de tinta, intervalos de preenchimento/fundo, regiões conectadas e um ID estável). A geração escolhe as peças canônicas de cada bloco para equilibrar a continuidade das regiões de tinta e de fundo entre vizinhos, usando o ID como prioridade. O encaixe é suave: um casamento imperfeito ainda é aceito, mas perde prioridade. A nota dá peso próprio aos dois canais (60% tinta / 40% fundo) com coeficientes de sobreposição, então uma fita fina pode continuar numa mais larga e o vazio também conta como região. Emendas saturadas são limitadas: dois lados totalmente brancos valem 0,55 para não formar massas; branco contra vazio vale 0,70 como contraste; dois lados vazios valem 0,40; e o tile vazio #84 vale no máximo 0,20 e não se propaga. A estrutura de simetria e os estabilizadores D4 continuam valendo; apenas os tiles canônicos são escolhidos, e todas as réplicas continuam derivadas por D4. O caminho é otimizado com cache de perfis/pontuações, pré-filtro de candidatos por máscara exata/cobertura e visita apenas às variáveis vizinhas afetadas na segunda passada. Na interface ele é o interruptor **Bordas** (ícone de duas peças), com o nome completo no hover e a explicação no popover de info. No mesmo bloco, o controle **Variedade** (0–100%, padrão 30%) funciona como temperatura: 0% mantém a busca estritamente fiel à emenda; valores altos abrem uma janela de perda de encaixe e escolhem a peça menos repetida, penalizando tiles já usados por outras variáveis canônicas e por vizinhos. O resultado usa mais peças diferentes sem quebrar D4 nem células preservadas; `edgeMatch` e `edgeVariability` são campos do payload v3 e dos snapshots de documento.
+- **Métodos de Geração (`#topMethodControl` e aba `Método` / `#panel-generator`)**:
+  - **Sorteio (`classic`)**: Geração estocástica pura respeitando simetrias e estabilizadores.
+  - **Encaixe (`edge_match`)**: Otimização local de continuidade de tinta (60%) e fundo (40%) com temperatura **Variedade** (`edgeVariability`, 0-100%).
+  - **Circuitos (`circuits` — SCMS)**: Síntese topológica em camadas (*Síntese de Circuitos Relativos, Entrelaçamentos e Motivos*) usando operadores Z2 de plaquetas e meandros de borda, entrelaçamentos *over-under*, sementes de contorno a partir de células preservadas (`F`) e preenchimento de vãos/pétalas convergentes. Ajustes finos em `#panel-generator`: **Variedade**, **Fecho** (`circuitClosure`), **Trama** (`circuitWeave`) e **Focos** (`circuitFocal`). Ao escolher **Circuitos** interativamente a partir do padrão inicial, o bloco alterna para **Livre** (`blockSymmetryMode = 'none'`) e `paddingRatio` para `0%` (reversíveis com `Ctrl+Z`).
+  - **Participação Universal de Peças (`#0..#84` + customizadas `>= 85`)**: `core/tile_edge_signatures.js` amostra bordas em dupla profundidade (`EDGE_INSET` e `INNER_INSET`), classifica dinamicamente qualquer peça ativa em `empty`, `focal` (com detecção de pétalas de canto), `terminal`, `connector`, `junction` e `crossing` (`weave_explicit`, `truchet_saddle`, `cross_4way`), e permite que peças customizadas participem integralmente de todos os métodos.
+  - **Domínio Global Contínuo (`Bloco = Livre` / `blockSymmetryMode = 'none'`)**: Unificado em todos os 3 métodos (`classic`, `edge_match`, `circuits`), viabilizando mandalas contínuas de qualquer dimensão (como `10×10` e `12×12`) com `isMosaicD4Invariant === true`. `generationMode`, `edgeMatch`, `edgeVariability`, `circuitClosure`, `circuitWeave` e `circuitFocal` são salvos no payload v3 e nos snapshots de documento.
 - **Swatches Permitidos**: Seleção e filtragem das famílias e tipos de tiles que entram no sorteio aleatório da semente (*Seed*).
 
 ### 2. Ferramentas do Editor

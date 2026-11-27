@@ -50,29 +50,35 @@ assert.deepStrictEqual(
 );
 console.log(`✓ ${chunks.length} static labels, none longer than ${TEXT_BUDGET} characters.`);
 
-// 2. The edge-match switch is icon + short name + info trigger, with no hint line.
-const section = html.slice(html.indexOf('edge-match-section'), html.indexOf('edge-match-section') + 1200);
-assert.ok(/class="[^"]*\bedge-match-section\b[^"]*"/.test(html), 'the edge-match switch must live in its own section');
-assert.ok(section.includes('data-icon-slot="edgeJoin"'), 'the edge-match switch must lead with an icon');
-assert.ok(/>\s*(?:Bordas|Encaixe)\s*</.test(section), 'the edge-match switch name must be short');
-assert.ok(/<label[^>]*for="toggleEdgeMatch"[^>]*title="Encaixe por bordas"/.test(section),
-  'hovering the switch must reveal the full name "Encaixe por bordas"');
-assert.ok(/data-info-topic="edge-match"[^>]*aria-haspopup="dialog"[^>]*aria-controls="infoPopover"[^>]*aria-expanded="false"/.test(section),
-  'the switch must expose its explanation through an info trigger');
-assert.ok(section.indexOf('edgeJoin') < section.search(/>\s*(?:Encaixe|Bordas)\s*</), 'the icon comes before the name');
+// 2. Multi-method selectors and parameter controls follow icon-first, short names, no hint line.
+const topMethods = html.slice(html.indexOf('id="topMethodControl"'), html.indexOf('id="topMethodControl"') + 1200);
+assert.ok(topMethods.includes('data-icon-slot="dice"') && topMethods.includes('data-icon-slot="edgeJoin"') && topMethods.includes('data-icon-slot="circuits"'),
+  'the method selector must lead each option with an icon');
+assert.ok(/>\s*Sorteio\s*</.test(topMethods) && />\s*Encaixe\s*</.test(topMethods) && />\s*Circuitos\s*</.test(topMethods),
+  'method selector names must be short');
+assert.ok(topMethods.indexOf('edgeJoin') < topMethods.search(/>\s*Encaixe\s*</), 'the icon comes before the name');
+
+const sectionStart = html.indexOf('generator-params-section');
+const section = html.slice(sectionStart, html.indexOf('</section>', sectionStart) + 10);
+assert.ok(/class="[^"]*\bgenerator-params-section\b[^"]*"/.test(html), 'generation adjustments must live in their own section');
+assert.ok(/data-info-topic="generation-methods"[^>]*aria-haspopup="dialog"[^>]*aria-controls="infoPopover"[^>]*aria-expanded="false"/.test(section),
+  'adjustments and method controls must expose their explanation through an info trigger');
 assert.ok(!/edge-match-hint|edge-match-copy/.test(html), 'the edge-match hint/copy elements must be gone');
 assert.ok(!/edge-match-hint|edge-match-copy/.test(css), 'the edge-match hint/copy styles must be gone');
 assert.ok(!html.includes('Continua as regiões de tinta'), 'the explanation must not be printed in the chrome');
-console.log('✓ Edge-match switch: icon, short name, tooltip, info trigger, no hint line.');
+console.log('✓ Method selector and adjustments: icon, short name, tooltip, info trigger, no hint line.');
 
-// 2b. The variability control follows the same rule: icon, short name, full name on hover.
-assert.ok(section.includes('data-icon-slot="variability"'), 'the variability slider must lead with an icon');
+// 2b. Variability and circuit fields follow the same rule: icon, short name, full name on hover.
+assert.ok(section.includes('data-icon-slot="variability"'), 'the variability control must lead with an icon');
 assert.ok(/>\s*Variedade\s*</.test(section), 'the variability control name must be the short "Variedade"');
 assert.ok(/title="Variabilidade do encaixe"/.test(section),
   'hovering the variability control must reveal its full name');
 assert.ok(section.indexOf('variability') < section.indexOf('Variedade'), 'the variability icon comes before the name');
+assert.ok(section.includes('data-icon-slot="loopClose"') && />\s*Fecho\s*</.test(section), 'Fecho control must lead with icon');
+assert.ok(section.includes('data-icon-slot="weave"') && />\s*Trama\s*</.test(section), 'Trama control must lead with icon');
+assert.ok(section.includes('data-icon-slot="focal"') && />\s*Focos\s*</.test(section), 'Focos control must lead with icon');
 assert.ok(!/temperatura entre fidelidade/.test(html), 'the variability explanation must not be printed in the chrome');
-console.log('✓ Variability control: icon, short name, tooltip, no explaining copy.');
+console.log('✓ Variability and circuit controls: icon, short name, tooltip, no explaining copy.');
 
 // 3. The explanation moved into the information system, keyed by the same topic.
 global.window = {};

@@ -107,9 +107,20 @@ $$g(\mathrm{tileId}) = \mathrm{tileId}$$
 4. **`bilateral_d2` (Espelhamento Duplo)**:
    - Espelhamento bilateral nos eixos horizontal e vertical.
 
-### Modo de Geração por Encaixe de Bordas (`#toggleEdgeMatch`)
+### Métodos de Geração (`classic`, `edge_match` e `circuits` — SCMS) e Domínio Global (`Bloco = Livre`)
 
-O interruptor **Bordas** (ícone `edgeJoin`) no painel Simetria & Estrutura ativa um modo de geração alternativo; o nome completo `Encaixe por bordas` aparece no hover e a explicação vive no tópico `edge-match` do popover de info. Logo abaixo, o controle **Variedade** (ícone `variability`, 0–100%, padrão 30%) é a temperatura do encaixe: 0% preserva a busca estritamente fiel à emenda e 100% prioriza peças diferentes, aceitando emendas mais soltas. O controle fica desabilitado quando **Bordas** está desligado. Antes de montar o mosaico, `core/tile_edge_signatures.js` pré-processa cada tile do catálogo:
+O estúdio oferece 3 métodos de geração de primeira classe selecionáveis via `#topMethodControl` (no topo do painel direito `#dock-generator`) e na aba **Método** (`#propsTabGenerator` / `#panel-generator`):
+
+1. **`classic` (Sorteio)**: Preenchimento estocástico respeitando órbitas e estabilizadores $D_4$.
+2. **`edge_match` (Encaixe por bordas)**: Otimização local por continuidade de tinta (60%) e fundo (40%) com temperatura **Variedade** (`edgeVariability`, 0-100%).
+3. **`circuits` (Circuitos e Tramas — SCMS)**: Síntese estrutural em camadas (*Síntese de Circuitos Relativos, Entrelaçamentos e Motivos*) implementada em `generateCircuitsMosaic`:
+   - Classifica dinamicamente todas as peças ativas (`allowedTiles`, nativas `#0..#84` e customizadas `>= 85`) via `TileEdgeSignatures.analyzeCatalog` e `getTileTopology` (descobrindo calibres de porta `portSig`/`grammarKey` em dupla profundidade `EDGE_INSET`/`INNER_INSET`, pontes *over-under* explícitas/implícitas, selas Truchet, junções/adaptadores, terminais e pétalas focais direcionais), sem listas fixas de IDs.
+   - Aplica operadores $\mathbb{Z}_2$ de plaquetas e meandros de borda sobre o domínio ativo, trata `frozenCells` como sementes fixas de porta e executa polimento local de costuras.
+   - Parâmetros em `#panel-generator` (e em `DocumentSnapshot.PARAM_FIELDS` + payload v3): `generationMode`, `edgeVariability` (`Variedade`), `circuitClosure` (`Fecho`), `circuitWeave` (`Trama`) e `circuitFocal` (`Focos`).
+
+**Domínio Global Contínuo (`blockSymmetryMode = 'none'` / Bloco = Livre)**: Em `#blockSymmetryGrid`, o 6º botão **Livre** desativa o espelhamento interno por bloco em **todos os 3 métodos** (`buildSymmetryVariableGraph` em `core/mosaic_engine.js`), resolvendo órbitas e estabilizadores diretamente na grade global $R \times C$ (`globalSymmetryDomain: true`) com invariância $D_4$ estrita verificada por `isMosaicD4Invariant`.
+
+Antes de montar o mosaico em `edge_match` ou `circuits`, `core/tile_edge_signatures.js` pré-processa cada tile do catálogo:
 
 - Amostra as quatro bordas logo dentro do quadrado do subtile e produz uma máscara binária de tinta/fundo.
 - Converte a máscara em intervalos normalizados de preenchimento e de fundo.
@@ -149,9 +160,9 @@ O catálogo vetorial é compilado deterministicamente a partir de mestres JSON n
 2. **Bloco / Supertile**: Bloco quadrado composto por $N \times N$ subtiles, onde $N = 2 \times \text{subdivisão}$.
 3. **Subtile**: Célula mínima que renderiza um tile indexado com sua transformação de orientação.
 
-### Geração Clássica e Geração por Encaixe
+### Geração Clássica, Encaixe e Circuitos (SCMS)
 
-`generateMosaic(config, randomPick, frozenCells)` escolhe o caminho clássico ou o modo de encaixe quando `config.edgeMatch === true`. O caminho clássico sorteia cada célula canônica. `generateEdgeMatchedMosaic` monta o mesmo grafo de blocos e órbitas, mas trata as células canônicas como variáveis:
+`generateMosaic(config, randomPick, frozenCells)` despacha conforme `config.generationMode` (`'classic'`, `'edge_match'` ou `'circuits'`, mantendo compatibilidade com `config.edgeMatch === true`). Tanto `classic`, quanto `generateEdgeMatchedMosaic` e `generateCircuitsMosaic` compartilham `buildSymmetryVariableGraph` quando `blockSymmetryMode === 'none'` (domínio global contínuo $R \times C$) ou mantêm a hierarquia modular por bloco $N \times N$ nos demais modos. `generateEdgeMatchedMosaic` trata as células canônicas como variáveis:
 
 1. Sorteia uma atribuição inicial dentro dos tiles compatíveis com o estabilizador de cada célula.
 2. Constrói a grade real de subtiles, incluindo as posições deslocadas pelas transformações de bloco.

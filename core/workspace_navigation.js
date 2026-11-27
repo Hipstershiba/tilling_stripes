@@ -94,8 +94,9 @@
     }
     byId('canvas-stage')?.focus?.();
   }
-  function closeLibrary(updateRoute = true) {
+  function closeLibrary(updateRoute = true, options = {}) {
     if (!libraryOpen) return;
+    const { skipRefresh = false, skipFocus = false } = options || {};
     libraryOpen = false;
     const page = byId('library-page');
     if (page) { page.hidden = true; page.classList.add('hidden'); }
@@ -103,15 +104,17 @@
     syncViews();
     syncMenus();
     if (updateRoute) route(false);
-    studio()?.refresh?.();
-    const isVisibleTarget = (el) => {
-      if (!el || !el.isConnected || el.closest('[hidden], .hidden')) return false;
-      return typeof el.getClientRects === 'function' ? el.getClientRects().length > 0 : true;
-    };
-    const target = isVisibleTarget(lastEditorFocus)
-      ? lastEditorFocus
-      : doc.querySelector?.(`[data-studio-view="${tiles() ? 'tiles' : 'mosaic'}"]`) || byId('menu-library');
-    target?.focus();
+    if (!skipRefresh) studio()?.refresh?.();
+    if (!skipFocus) {
+      const isVisibleTarget = (el) => {
+        if (!el || !el.isConnected || el.closest('[hidden], .hidden')) return false;
+        return typeof el.getClientRects === 'function' ? el.getClientRects().length > 0 : true;
+      };
+      const target = isVisibleTarget(lastEditorFocus)
+        ? lastEditorFocus
+        : doc.querySelector?.(`[data-studio-view="${tiles() ? 'tiles' : 'mosaic'}"]`) || byId('menu-library');
+      target?.focus();
+    }
   }
   function closeMenus(restoreFocus = false) {
     const previous = openIndex; openIndex = -1;
@@ -263,13 +266,16 @@
       button.addEventListener('click', () => {
         closeMenus();
         const view = button.dataset.studioView;
-        if (view === 'library') openLibrary();
-        else {
-          closeLibrary();
-          if (view === 'tiles' && !tiles()) studio()?.openTilesStudio?.();
-          if (view === 'mosaic' && tiles()) studio()?.closeTilesStudio?.();
-          syncViews();
-        }
+        if (view === 'library') { openLibrary(); return; }
+        const switchingToTiles = view === 'tiles' && !tiles();
+        const switchingToMosaic = view === 'mosaic' && tiles();
+        const switchingMode = switchingToTiles || switchingToMosaic;
+        if (libraryOpen) closeLibrary(true, { skipRefresh: switchingMode, skipFocus: switchingMode });
+        if (switchingToTiles) studio()?.openTilesStudio?.();
+        else if (switchingToMosaic) studio()?.closeTilesStudio?.();
+        syncViews();
+        syncMenus();
+        if (switchingMode) focusStudioTab(view);
       });
     });
     byId('btnOpenBrushPreview')?.addEventListener('click', () => byId('btnExpandBrushEditor')?.click());
@@ -296,11 +302,11 @@
     byId('btnCloseLibrary')?.addEventListener('click', () => closeLibrary());
     ['btnUseActiveInBrush', 'btnSoloActiveInMosaic'].forEach(id => {
       byId(id)?.addEventListener('click', () => {
-        if (libraryOpen) { closeLibrary(); focusStudioTab('mosaic'); }
+        if (libraryOpen) { closeLibrary(true, { skipRefresh: tiles(), skipFocus: true }); focusStudioTab('mosaic'); }
       }, true);
     });
     byId('btnEditLibraryPiece')?.addEventListener('click', () => {
-      const id = studio()?.state.selectedFamilyId; closeLibrary(); studio()?.openTilesStudio?.(id); focusStudioTab('tiles');
+      const id = studio()?.state.selectedFamilyId; closeLibrary(true, { skipRefresh: true, skipFocus: true }); studio()?.openTilesStudio?.(id); focusStudioTab('tiles');
     });
     const followRoute = () => { if (win.location.hash === '#biblioteca') { if (!libraryOpen) openLibrary(false); } else closeLibrary(false); };
     win.addEventListener('popstate', followRoute); win.addEventListener('hashchange', followRoute);

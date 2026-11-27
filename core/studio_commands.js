@@ -49,6 +49,11 @@
     available: ctx => Boolean(ctx.canDuplicate?.()), unavailable: ctx => ctx.duplicateUnavailable?.()
   });
   add('tiles', 'copyEditable', 'Criar cópia', '', ['btnTileTopDuplicate', 'btnPropsDuplicateBuiltIn', 'btnNoticeDuplicateToEdit'], ctx => ctx.copyEditable(), {label: 'span'});
+  add('tiles', 'newPiece', 'Nova peça', '', ['btnTileDockNew', 'btnTileTopNew'], ctx => ctx.newPiece?.());
+  add('tiles', 'savePiece', 'Salvar peça', 'Ctrl+S', ['btnTileDockSave'], ctx => ctx.savePiece?.(), {
+    available: ctx => Boolean(ctx.canSavePiece?.()),
+    unavailable: ctx => ctx.savePieceUnavailable?.()
+  });
   add('tiles', 'finish', 'Concluir Caneta', 'Enter', [], ctx => ctx.finish(), {available: ctx => Boolean(ctx.canFinish?.())});
   add('tiles', 'cancel', 'Cancelar gesto ou limpar seleção', 'Escape', [], ctx => ctx.cancel());
   const get = (context, id) => definitions.find(command => command.context === context && command.id === id);

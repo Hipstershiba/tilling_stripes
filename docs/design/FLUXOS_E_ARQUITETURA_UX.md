@@ -41,7 +41,7 @@ Este documento detalha a geografia das superfícies, os menus contextuais e as q
      - `Selecao (Shift+M / W)`: exibe `#selectionSummary` (dimensoes, pecas selecionadas, limpar).
      - `Mao (H)` / `Zoom (Z)`: apenas identidade da ferramenta.
    - **Em Pecas:**
-     - Exibe ferramenta ativa, 6 alinhamentos, 2 distribuicoes, 4 booleanos Pathfinder (`unite`, `subtract`, `intersect`, `exclude`), botao visivel `#btnTileSnapToggle` (Snap na grade), dropdown de divisao (`1/6` com borda e `chevronDown`) e chips flat de `Preencher` / `Traco`.
+     - Exibe badge da peca e botao compacto `Nova peca` (`#btnTileTopNew`), ferramenta ativa, 6 alinhamentos, 2 distribuicoes, 4 booleanos Pathfinder (`unite`, `subtract`, `intersect`, `exclude`), botao visivel `#btnTileSnapToggle` (Snap na grade), dropdown de divisao (`1/6` com borda e `chevronDown`) e chips flat de `Preencher` / `Traco`.
    - **Proibicao:** Controles estaticos de geracao e exportacao (`Gerar`, `Seed`, `Historico`, `Exportar`) NUNCA voltam para `#top-control-bar`; os parametros canonicos de `Prancheta` e `Grade` permanecem sempre acessiveis em `#panel-document` no flyout `#railFlyoutDocument` (e espelhados apenas no contexto de `Inspecionar`).
 
 3. **Barra Lateral Esquerda (`#left-toolbar`, flex `order: 0`, 88 px em 2 cols / 44 px em 1 col):**
@@ -82,7 +82,7 @@ Este documento detalha a geografia das superfícies, os menus contextuais e as q
      - Em Pecas: `Variantes D4` (`#piecesUtilityRail` -> `#piecesVariantsFlyout` em grade **2x4** com cabecalho `"D4"` e botao `close`).
    - **`#right-dock` (estatico por modo, recolhivel a 40 px via `--dock-rail-w` por `#btnToggleRightDock`):**
      - **Em Mosaico:** `#dock-generator` fixo no topo (`Gerar` CTA azul + `#seedInput` com setas prev/next + switch flat `Encaixe` + campo `Variedade`); meio com abas `Simetria | Escopo` (botoes 100% icon-only em grade uniforme 5-col / 6-col) + paleta `Pecas` rolavel internamente; `#dock-export` fixo no rodape (`SVG/PNG` + botao download).
-     - **Em Pecas (`304px`):** paineis `Forma` (transformacao `X, Y, L, A, °`, preenchimento/traco flat, presets) e `Camadas` (lista rolavel com drag-grip, olho, cadeado e barra de acoes no rodape), mais botao compacto `Usar no mosaico` no rodape.
+     - **Em Pecas (`304px`):** cabecalho fixo `#dock-piece-header` no topo do dock (renomeacao inline `#tileDockNameInput` + `#btnTileDockRename`, CTA `Nova peca`, `Salvar` com `Ctrl+S` destacando alteracoes pendentes e `Duplicar`), paineis `Forma` (transformacao `X, Y, L, A, °`, preenchimento/traco flat, presets) e `Camadas` (lista rolavel com drag-grip, olho, cadeado e barra de acoes no rodape), mais botao compacto `Usar no mosaico` no rodape.
 
 ---
 
@@ -103,7 +103,7 @@ Este documento detalha a geografia das superfícies, os menus contextuais e as q
 
 ### Jornada 3 — Criacao de Tiles (`Pecas`)
 1. Entrada via aba `Pecas`, `Ctrl+E`, icone `openInStudio` na paleta de Mosaico ou `Editar` / duplo-clique na Biblioteca.
-2. **Troca e criacao sem atrito (`#tileQuickStrip`):** no rodape do pasteboard, o usuario navega pelas miniaturas do conjunto atual, clica em `+` para criar peca, duplica ou edita o nome inline (para pecas autorais) sem precisar sair para a Biblioteca.
+2. **Criacao, renomeacao e salvamento sem atrito (`#dock-piece-header` e `#tileQuickStrip`):** no topo do `#right-dock`, o usuario renomeia a peca inline, cria uma nova com `Nova peca` ou aplica/confirma alteracoes com `Salvar` (`Ctrl+S`); no rodape do pasteboard (`#tileQuickStrip`), navega pelas miniaturas do conjunto atual e tambem conta com `+ Nova`, duplicar e renomear inline sem precisar sair para a Biblioteca.
 3. **Peca padrao protegida (built-in):** exibe estado limpo com acao unica `Duplicar para editar`, eliminando a linha confusa de controles desabilitados.
 4. **Edicao vetorial:** usa slots agrupados (`Caneta/Curvar`, `Formas`), opcoes de alinhamento/Pathfinder/Snap/Grade (`1/6`) na `#top-control-bar`, `Forma` + `Camadas` no `#right-dock`, e consulta as 8 orientacoes resultantes no flyout **D4 (`2x4`)** do `#utility-rail`.
 5. Retorna ao mosaico em 1 clique (`Usar no mosaico` ou aba `Mosaico`), com o tile recem-criado pronto para pintar ou sortear.
@@ -125,7 +125,7 @@ Para eliminar menus mortos (0 comandos ativos), `core/workspace_navigation.js` d
 
 | Menu | Mosaico | Pecas | Biblioteca |
 |---|---|---|---|
-| **Arquivo** | Exportar mosaico | **Importar SVG...**, **Exportar SVG da peca** | Voltar ao estudio, Importar/Exportar conjuntos |
+| **Arquivo** | Exportar mosaico | **Nova peca**, **Salvar peca (`Ctrl+S`)**, **Importar SVG...**, **Exportar SVG da peca** | Voltar ao estudio, Importar/Exportar conjuntos |
 | **Editar** | Desfazer/Refazer, Limpar selecao (quando houver regiao selecionada), Copiar/Colar captura | Desfazer/Refazer, Selecionar tudo (`Ctrl+A`), Limpar selecao, Duplicar (`Ctrl+D`), Excluir (`Del`) | Buscar, Selecionar |
 | **Objeto** | Girar/Espelhar selecao ou bloco, Simetrizar, Limpar preservacao (`Shift+F`) | Criar copia editavel, Converter em caminho, Girar/Espelhar D4, Booleanas Pathfinder (4) | Acoes do item selecionado (Editar, Duplicar, Ativo no Mosaico, Excluir) |
 | **Exibir** | Zoom (`0`, `1`, `+`, `-`), Guias de Mosaico (`Eixos`, `Blocos`, `Pecas`, `Orbitas`), Spout | Zoom (`0`, `1`, `+`, `-`), Guias de Pecas (`Eixos`, `Grade`, `Portas`, `Margem`, `Encaixar na grade`) | Tamanho das miniaturas, Filtros |

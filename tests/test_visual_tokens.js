@@ -313,4 +313,46 @@ assert(/#top-control-bar #ctxInspect\s*\{[^}]*flex-wrap:\s*nowrap\s*;/.test(css)
 assert(sketchSource.includes("const showInspectDoc = !inTilesMode && activeTool === 'inspect';"),
   'syncEditWorkspaceUI must show #ctxInspect only when inspect is active in mosaic mode');
 
+// H) Regression guards for #ctxInspect steppers, Peças empty-selection disabled styling & removed presetBlock crash:
+const ctxInspectStart = htmlSource.indexOf('id="ctxInspect"');
+const ctxInspectEnd = htmlSource.indexOf('id="ctxPaint"', ctxInspectStart);
+const ctxInspectHtml = htmlSource.slice(ctxInspectStart, ctxInspectEnd);
+assert(!ctxInspectHtml.includes('<label class="top-doc-field"'),
+  '#ctxInspect fields must not wrap stepper buttons inside <label>');
+for (const inputId of ['topCanvasW', 'topCanvasH', 'topGridRows', 'topGridCols', 'topSubdivision', 'topGridMargin', 'topPadding']) {
+  const decRe = new RegExp(`class="step-btn"[^>]*data-step-target="${inputId}"[^>]*data-step-dir="-1"`);
+  const incRe = new RegExp(`class="step-btn"[^>]*data-step-target="${inputId}"[^>]*data-step-dir="1"`);
+  assert(decRe.test(ctxInspectHtml) && incRe.test(ctxInspectHtml),
+    `#ctxInspect input #${inputId} must expose both -1 and +1 .step-btn controls`);
+}
+const topStepRule = /#top-control-bar \.top-doc-field \.step-btn\s*\{([^}]*)\}/.exec(css);
+assert(topStepRule && /min-width:\s*24px/.test(topStepRule[1]),
+  '#top-control-bar .top-doc-field .step-btn must enforce >= 24px target width');
+assert(/#vecPropsContainer \.vec-prop-field input\[type="text"\]\s*\{[^}]*border:\s*0\s*;[^}]*background:\s*transparent\s*;/.test(css),
+  '#vecPropsContainer .vec-prop-field input[type="text"] must strip native borders and background for empty-selection placeholders');
+assert(!propertySource.includes('presetBlock'),
+  'core/subtile_studio_ui.js must not reference removed presetBlock variable');
+
+// I) Piece Studio prominent New, Save & Inline Rename controls:
+const saveIconMarkup = format.icon('save');
+assert(saveIconMarkup.includes('viewBox="0 0 24 24"') && saveIconMarkup.includes('data-icon="save"'),
+  'UiFormat must expose a valid 24x24 vector save icon');
+for (const pieceId of ['dock-piece-header', 'tileDockNameInput', 'btnTileDockRename', 'btnTileDockNew', 'btnTileDockSave', 'btnTileDockDuplicate', 'btnTileTopNew']) {
+  assert(htmlSource.includes(`id="${pieceId}"`), `index.html must include #${pieceId} for Peças create/save/rename`);
+}
+assert(/#dock-piece-header\s*\{/.test(css) && /#dock-piece-header \.dock-piece-save-btn\.accent\s*\{/.test(css),
+  'style.css must style #dock-piece-header and dirty .dock-piece-save-btn.accent state');
+
+// J) Layer rows keep fixed, non-shifting positions for checkbox and all 5 actions:
+assert(!/#panelTileLayersBody \.tile-layer-select-wrap\s*\{[^}]*width:\s*0\s*;/.test(css),
+  '#panelTileLayersBody .tile-layer-select-wrap must stay visible without collapsing to width: 0');
+assert(!/\.tile-layer-row:not\(:hover\):not\(:focus-within\) \.tile-layer-actions > button/.test(css),
+  'Layer row action buttons must not collapse/pop on hover');
+assert(!/\.tile-layer-row:not\(\.is-selected\):not\(:hover\):not\(:focus-within\) \.tile-layer-icon-btn\.danger\s*\{\s*visibility:\s*hidden/.test(css),
+  'Layer delete action must not hide behind hover visibility');
+assert(/#panelTileLayersBody \.tile-layer-select-wrap\s*\{[^}]*min-width:\s*24px/.test(css),
+  '#panelTileLayersBody .tile-layer-select-wrap must preserve a fixed >= 24px slot');
+assert(/#panelTileLayersBody \.tile-layer-icon-btn:disabled\s*\{[^}]*border-color:\s*transparent\s*;/.test(css),
+  'Disabled layer reorder buttons must stay borderless and subdued');
+
 console.log('✓ Left toolbar row pairing, single-row library actions, split color swatch divider, modal tooltip layering, flyout reset and V3 polish guards verified.');

@@ -24,6 +24,21 @@ for (const node of nodes) assert.equal(node.label.htmlFor, node.input.id);
 assert(nodes[0].input.attributes['aria-label'].includes('unidades da peça'));
 assert(nodes[3].input.attributes['aria-label'].includes('graus'));
 enhanceProperties(container); assert.deepEqual(nodes.map(n => n.input.id), ids);
+const placeholderFields = [
+  ['X', 'Posição horizontal'],
+  ['Espess.', 'Espessura do traço']
+].map(([text, labelText]) => {
+  const input = field('', '—', '', '', {});
+  input.type = 'text';
+  input.setAttribute('aria-label', labelText);
+  const label = {textContent: text};
+  return {input, label, querySelector(selector) {return selector === 'label' ? label : input;}};
+});
+enhanceProperties({querySelectorAll: () => placeholderFields});
+assert.notEqual(placeholderFields[0].input.id, placeholderFields[1].input.id, 'Placeholder fields must receive unique IDs');
+assert(!placeholderFields.some(p => p.input.id.includes('undefined')), 'Placeholder field IDs must not contain undefined');
+assert.equal(placeholderFields[0].input.attributes['aria-label'], 'Posição horizontal');
+assert.equal(placeholderFields[1].input.attributes['aria-label'], 'Espessura do traço');
 // Exercise production capture handlers against draft/preview state and simulated native change.
 const handlers = {}, feedback = {id: '', classList: {add() {}, remove() {}}, setAttribute() {}};
 const doc = {documentElement: {dataset: {}}, body: {appendChild() {}}, createElement: () => feedback,
@@ -45,6 +60,11 @@ assert(send('change').stopped); send('blur'); assert.equal(input.value, '5'); as
 assert.equal(input.attributes['aria-describedby'], 'originalHint'); assert(!input.attributes['aria-invalid']);
 input.value = '15'; send('keydown', 'Enter'); assert.equal(commits, 1);
 assert(send('change').stopped, 'Native change after Enter must not confirm twice');
-input.value = '20'; send('keydown', 'Escape'); assert.equal(input.value, '15'); assert.equal(commits, 1);
+// External sync followed by stepping back to the earlier value must still commit change.
+input.value = '20';
+input.value = '15';
+input.dispatchEvent({type: 'change'});
+assert.equal(commits, 2, 'Stepping back to a prior value after external sync must not be suppressed');
+input.value = '20'; send('keydown', 'Escape'); assert.equal(input.value, '15'); assert.equal(commits, 2);
 assert.equal(cancelCount, 3);
 console.log('✓ Numeric drafts reject invalid/domain values; Enter commits once, Escape/invalid blur cancel; stable property labels retain units.');

@@ -69,6 +69,7 @@
     nodePlus: '<path d="M3 16h18"/><circle cx="12" cy="16" r="2.2" fill="currentColor" stroke="none"/><path d="M12 5v5M9.5 7.5h5"/>',
     fit: '<rect x="2.5" y="2.5" width="19" height="19" rx="2.5" stroke-dasharray="2.5 2.5" opacity=".5"/><rect x="7" y="7" width="10" height="10" rx="1.5"/>',
     expand: '<path d="M9.5 3.5H3.5v6M14.5 3.5h6v6M9.5 20.5h-6v-6M14.5 20.5h6v6"/><path d="m3.5 3.5 5.5 5.5M20.5 3.5 15 9M3.5 20.5 9 15M20.5 20.5 15 15"/>',
+    save: '<path d="M5 3.5h11.5L20.5 7.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M8 3.5v5.5h7V3.5"/><rect x="7.5" y="13.5" width="9" height="7" rx="1"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/>',
 
     // -- Objetos e estados ----------------------------------------------------
@@ -179,6 +180,11 @@
     // -- Geração de mosaico ---------------------------------------------------
     edgeJoin: '<rect x="2.6" y="5.4" width="8.2" height="13.2" rx="1.4"/><rect x="13.2" y="5.4" width="8.2" height="13.2" rx="1.4"/><path d="M10.8 9.4h2.4M10.8 12h2.4M10.8 14.6h2.4"/>',
     variability: '<path d="M3.5 19.5h17" opacity=".55"/><circle cx="6.2" cy="15.2" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="11.2" r="1.6" fill="currentColor" stroke="none"/><circle cx="17.8" cy="15.2" r="1.6" fill="currentColor" stroke="none"/><circle cx="9.1" cy="6.4" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.4" cy="6.4" r="1.3" fill="currentColor" stroke="none"/>',
+    circuits: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/><path d="M10.5 7h5a2.5 2.5 0 0 1 2.5 2.5v4M13.5 17h-5A2.5 2.5 0 0 1 6 14.5v-4"/>',
+    loopClose: '<rect x="4" y="5" width="16" height="14" rx="5"/><path d="m10.5 2.8 2.5 2.2-2.5 2.2"/>',
+    weave: '<path d="M4 8.5h16M4 15.5h16"/><path d="M8.5 4v3M8.5 10v4M8.5 17v3M15.5 4v10M15.5 17v3"/>',
+    focal: '<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 3.5c2 2.4 2 4.6 0 6.2-2-1.6-2-3.8 0-6.2zM20.5 12c-2.4 2-4.6 2-6.2 0 1.6-2 3.8-2 6.2 0zM12 20.5c-2-2.4-2-4.6 0-6.2 2 1.6 2 3.8 0 6.2zM3.5 12c2.4-2 4.6-2 6.2 0-1.6 2-3.8 2-6.2 0z"/>',
+    freeBlock: '<rect x="3.5" y="3.5" width="17" height="17" rx="2" stroke-dasharray="3 2.5"/><circle cx="12" cy="12" r="3.2"/>',
 
     // -- Arquivos e biblioteca ------------------------------------------------
     folder: '<path d="M3.5 7.5V6A1.5 1.5 0 0 1 5 4.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
