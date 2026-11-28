@@ -338,7 +338,7 @@
 
     function commitDoc(nextRawDoc, reason = 'update', shouldPersist = true) {
       const prevCompiled = currentCompiled;
-      const nextCompiled = compiler.compileLibrary(nextRawDoc);
+      const nextCompiled = compiler.compileLibrary(nextRawDoc, prevCompiled);
       const { idRemap, hasChanges } = compiler.computeCompilationRemap(prevCompiled, nextCompiled);
 
       currentDoc = nextCompiled.doc;
@@ -354,6 +354,9 @@
         compiled: currentCompiled,
         idRemap,
         hasRemapChanges: hasChanges,
+        hasSameVariantLayout: !hasChanges && prevCompiled?.totalTiles === nextCompiled.totalTiles &&
+          nextCompiled.idMeta.every((meta, id) => meta.familyId === prevCompiled.idMeta[id].familyId &&
+            meta.transform === prevCompiled.idMeta[id].transform),
         maxValidTileId: currentCompiled.totalTiles - 1
       };
 
@@ -614,7 +617,7 @@
       };
     }
 
-    function updateFamily(familyId, patch = {}) {
+    function updateFamily(familyId, patch = {}, { strokeStyleOnly = false } = {}) {
       if (!patch || typeof patch !== 'object') throw new Error('Invalid family patch.');
       const docCopy = getDocument();
       const fam = docCopy.families.find((f) => f.id === familyId);
@@ -654,7 +657,7 @@
         }
       }
 
-      const evt = commitDoc(docCopy, 'update-family');
+      const evt = commitDoc(docCopy, strokeStyleOnly ? 'update-family-stroke' : 'update-family');
       return {
         family: getFamilyById(familyId),
         meta: evt.compiled.familyMetaById.get(familyId),

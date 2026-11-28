@@ -443,6 +443,10 @@ O histórico de undo/redo do mosaico, das famílias e do editor ampliado de pinc
 
 No editor de peças, **Ctrl+D duplica apenas formas selecionadas**. Sem seleção, o aviso pede selecionar formas; em peças protegidas, aponta para **Criar cópia**, ação explícita sem Ctrl+D. **Enter conclui a Caneta**; **Escape cancela Caneta/arrasto provisório ou limpa a seleção**, sem sair do editor nem criar undo. Trocar ferramenta conclui um caminho válido já solto; um arrasto em andamento é descartado. Ctrl+E e Voltar ao mosaico restauram a ferramenta e o padrão de pincel do mosaico. G continua Polígono e A continua Editar pontos no editor de peças.
 
+Com a **Caneta (`P`)**, clique para posicionar âncoras de canto e clique e arraste para puxar alças Bézier. `Shift` restringe a direção a passos de 45° e `Alt` durante o arraste permite ajustar só a alça de saída. Clique na primeira âncora para fechar o caminho ou arraste nela para definir a curva de chegada. `Ctrl`+clique (`Cmd` no Mac) também conclui um caminho aberto. Em uma forma selecionada, use `Alt`+arraste na âncora para criar alças ou `Alt`+clique para removê-las.
+
+Na **Seleção direta (`A`)**, arraste o círculo junto a um vértice para ajustar os cantos dinâmicos da forma. O círculo aparece nas junções angulares entre retas e curvas Bézier. Selecione uma âncora, ou várias com `Shift`, para editar apenas esses cantos. `Alt`+clique no círculo ou as setas verticais durante o arraste alternam entre arredondado, invertido e chanfro. O tamanho fica limitado pelos segmentos vizinhos e pode voltar a zero.
+
 Termos da interface: Prancheta, Espaçamento, Peças permitidas, Editar peças, Grade de peças, Bloco, Padrão de pincel, Semente, Carimbo, Preservar, Mão, Encaixe, Isolar e Recortar aos limites da peça. IDs internos, nomes de famílias e desenhos do usuário permanecem inalterados. No mosaico, Alt+arraste captura e Shift inverte temporariamente o encaixe; H/Espaço move a visualização. Undo/refazer indica seu alvo: mosaico, peça ou pincel.
 
 

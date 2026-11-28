@@ -887,7 +887,7 @@
 
       case 'path': {
         const { vr } = resolveDeps();
-        const contours = vr ? vr.getNormalizedPathContours(out) : (out.contours || []);
+        const contours = vr ? vr.getPathAnchors(out) : (out.contours || []);
         out.contours = contours.map((nodes) =>
           nodes.map((nd) => ({
             ...nd,
@@ -980,11 +980,14 @@
     // General path or sheared/flipped rotated shape: convert to path and scale nodes & handles
     const pathForm = out.type === 'path' ? out : convertShapeToPath(out);
     const { vr } = resolveDeps();
-    const contours = vr ? vr.getNormalizedPathContours(pathForm) : (pathForm.contours || []);
+    const contours = vr ? vr.getPathAnchors(pathForm) : (pathForm.contours || []);
     pathForm.contours = contours.map((nodes) =>
       nodes.map((nd) => {
         const [nx, ny] = mapPt(Number(nd.x) || 0, Number(nd.y) || 0);
         const res = { ...nd, x: nx, y: ny };
+        if (nd.corner) {
+          res.corner = { ...nd.corner, size: roundCoord(nd.corner.size * Math.min(Math.abs(sx), Math.abs(sy))) };
+        }
         if (Array.isArray(nd.in)) {
           res.in = [roundCoord(nd.in[0] * sx), roundCoord(nd.in[1] * sy)];
         }
@@ -1066,7 +1069,7 @@
       default: {
         const pathForm = out.type === 'path' ? out : convertShapeToPath(out);
         const { vr } = resolveDeps();
-        const contours = vr ? vr.getNormalizedPathContours(pathForm) : (pathForm.contours || []);
+        const contours = vr ? vr.getPathAnchors(pathForm) : (pathForm.contours || []);
         pathForm.contours = contours.map((nodes) =>
           nodes.map((nd) => {
             const [nx, ny] = rotatePoint2D(Number(nd.x) || 0, Number(nd.y) || 0, pivotX, pivotY, deltaAngle);
@@ -1157,6 +1160,135 @@
       delete p.nodes;
     }
     return p;
+  }
+
+  function directEditingPath(shape) {
+    if (shape.type === 'path') return shape;
+    if (shape.type !== 'rect' || !(shape.radius > 0)) return convertShapeToPath(shape);
+
+    const path = convertShapeToPath({ ...shape, radius: 0 });
+    const size = Math.min(shape.radius, Math.abs(shape.w) / 2, Math.abs(shape.h) / 2);
+    for (const node of path.contours[0]) node.corner = { size, style: 'round' };
+    return path;
+  }
+
+  function expandPathCorners(path) {
+    const { vr } = resolveDeps();
+    if (!vr.getPathAnchors(path).some(nodes => nodes.some(node => node.corner))) return path;
+    const contours = vr.getNormalizedPathContours(path).map(nodes => nodes.map(({ corner, ...node }) => node));
+    const expanded = { ...path, contours };
+    delete expanded.nodes;
+    return expanded;
+  }
+
+  function getCornerWidgets(shapes, offset) {
+    const { vr } = resolveDeps();
+    const widgets = [];
+    for (const shape of shapes) {
+      const path = directEditingPath(shape);
+      vr.getPathAnchors(path).forEach((nodes, contourIdx) => {
+        const closed = path.closed !== false || contourIdx > 0;
+        const corners = vr.getPathCorners(nodes, closed);
+        corners.forEach((corner, nodeIdx) => {
+          if (!corner) return;
+          const { node, angle, bisector, size } = corner;
+          const scale = 1 / Math.max(0.5, Math.cos(angle / 2));
+          const distance = offset + size * scale;
+          widgets.push({
+            shapeId: shape.id, path, corners, contourIdx, nodeIdx, corner, scale,
+            x: node.x + bisector[0] * distance,
+            y: node.y + bisector[1] * distance
+          });
+        });
+      });
+    }
+    return widgets;
+  }
+
+  function getWidgetAt(widgets, u, v, radius) {
+    let nearest;
+    let nearestDistance = radius;
+    for (const widget of widgets) {
+      const distance = Math.hypot(widget.x - u, widget.y - v);
+      if (distance < nearestDistance) {
+        nearest = widget;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  function isCornerSelected(widget) {
+    return editorState.selectedNodes.some(ref => ref.shapeId === widget.shapeId &&
+      ref.contourIdx === widget.contourIdx && ref.nodeIdx === widget.nodeIdx);
+  }
+
+  function beginCornerDrag(hit, widgets, baseShapes, u, v, mods, familyDoc) {
+    const onShape = widgets.filter(widget => widget.shapeId === hit.shapeId);
+    const selection = editorState.selectedNodes.filter(ref => ref.shapeId === hit.shapeId);
+    const affected = !selection.length ? onShape : isCornerSelected(hit) ? onShape.filter(isCornerSelected) : [hit];
+    editorState.dragOp = {
+      type: 'live-corner', familyId: familyDoc.id, u0: u, v0: v,
+      hit, affected, onShape, baseShapes, styleShift: mods.altKey ? 1 : 0, delta: 0
+    };
+    editorState.activeSnapGuides = { guideX: null, guideY: null };
+  }
+
+  function updateCornerDraft(op) {
+    const { vr } = resolveDeps();
+    const path = normalizePathShape(op.hit.path);
+    const affected = new Set(op.affected);
+    const affectedCorners = new Set(op.affected.map(widget => widget.corner));
+    const { CORNER_STYLES } = vr;
+    let maxIncrease = Infinity;
+    for (const widget of op.affected) {
+      const { corners, nodeIdx, corner } = widget;
+      for (const [neighborIdx, sideLength] of [
+        [(nodeIdx + corners.length - 1) % corners.length, corner.prevLength],
+        [(nodeIdx + 1) % corners.length, corner.nextLength]
+      ]) {
+        const neighbor = corners[neighborIdx];
+        const remaining = sideLength - corner.size - (neighbor?.size || 0);
+        maxIncrease = Math.min(maxIncrease, Math.max(0, remaining) / (affectedCorners.has(neighbor) ? 2 : 1));
+      }
+    }
+
+    const delta = Math.min(op.delta, maxIncrease);
+    op.changed = false;
+    for (const widget of op.onShape) {
+      const node = path.contours[widget.contourIdx][widget.nodeIdx];
+      const { corner } = widget;
+      let { style, size } = corner;
+      if (affected.has(widget)) {
+        size = Math.max(0, roundCoord(size + delta));
+        style = CORNER_STYLES[(CORNER_STYLES.indexOf(style) + op.styleShift + CORNER_STYLES.length) % CORNER_STYLES.length];
+        op.changed ||= Math.abs(size - corner.size) > 1e-6 || style !== corner.style;
+        if (widget === op.hit) {
+          op.radius = size * (style === 'round' ? Math.tan(corner.angle / 2) : 1);
+          op.style = style;
+        }
+      }
+      if (size > 1e-6 || style !== 'round') node.corner = { size, style };
+      else delete node.corner;
+    }
+
+    editorState.workingFamilyId = op.familyId;
+    editorState.workingShapes = op.changed ? op.baseShapes.map(shape => shape.id === path.id ? path : shape) : null;
+  }
+
+  function updateCornerDrag(op, u, v) {
+    const [dx, dy] = op.hit.corner.bisector;
+    op.delta = ((u - op.u0) * dx + (v - op.v0) * dy) / op.hit.scale;
+    updateCornerDraft(op);
+  }
+
+  function cycleLiveCornerStyle(direction) {
+    const op = editorState.dragOp;
+    if (op?.type !== 'live-corner') return false;
+    const { vr } = resolveDeps();
+    op.styleShift = (op.styleShift + direction) % vr.CORNER_STYLES.length;
+    updateCornerDraft(op);
+    return true;
   }
 
   // Test the actual cubic extrema, rather than the control polygon or samples.
@@ -1272,7 +1404,7 @@
   }
 
   function movePathNodes(pathShape, nodeRefs, du, dv) {
-    const out = normalizePathShape(pathShape);
+    const out = normalizePathShape(directEditingPath(pathShape));
     const keySet = new Set((nodeRefs || []).map((r) => `${r.contourIdx}:${r.nodeIdx}`));
     out.contours = out.contours.map((nodes, cIdx) =>
       nodes.map((nd, nIdx) => {
@@ -1390,7 +1522,7 @@
   }
 
   function deletePathNodes(pathShape, nodeRefs) {
-    const out = normalizePathShape(pathShape);
+    const out = normalizePathShape(directEditingPath(pathShape));
     const delByContour = new Map();
     for (const ref of (nodeRefs || [])) {
       if (!delByContour.has(ref.contourIdx)) delByContour.set(ref.contourIdx, new Set());
@@ -1540,7 +1672,7 @@
       y2: roundCoord(y2),
       fill: false,
       stroke: true,
-      strokeWeight: typeof opts.strokeWeight === 'number' ? roundCoord(opts.strokeWeight) : roundCoord(1 / 6),
+      strokeWeight: typeof opts.strokeWeight === 'number' ? roundCoord(opts.strokeWeight) : DEFAULT_LINE_WEIGHT,
       strokeCap: opts.strokeCap || 'butt'
     };
   }
@@ -1647,6 +1779,7 @@
   // 8. Interactive Editor Session, Undo/Redo, Clipboard & State Machine
   // ==========================================================================
 
+  const DEFAULT_LINE_WEIGHT = 0.08;
   const editorState = {
     activeTool: 'select', // 'select' | 'direct' | 'pen' | 'rect' | 'ellipse' | 'polygon' | 'arc' | 'line'
     snapEnabled: true,
@@ -1662,14 +1795,15 @@
     workingFamilyId: null,
     workingShapes: null, // live draft shapes during drag/pen
     dragOp: null, // active pointer drag operation
-    penSession: null, // { familyId, nodes: [], draggingNewHandle: boolean, hoverU, hoverV, closeHover: boolean }
+    penSession: null, // { familyId, nodes, hover, closeHover }
     toolDefaults: {
       rectRadius: 0,
       polygonSides: 6,
       polygonStarRatio: 0,
       arcInnerRatio: 0.5,
       arcMode: 'pie',
-      lineWeight: roundCoord(1 / 6),
+      lineWeight: DEFAULT_LINE_WEIGHT,
+      lineCap: null,
       curveFraction: .25,
       curveCycle: false,
       curveDirection: 1
@@ -1873,7 +2007,7 @@
    * Renders interactive VectorEditor overlays inside the translated/transformed Master Cell.
    * Called after `p.translate(cx, cy)` and `applyD4ToContext(p, selectedTransform)`.
    */
-  function renderEditorOverlay(p, innerSide, shapes, isReadOnly = false) {
+  function renderEditorOverlay(p, innerSide, shapes, isReadOnly = false, zoom = 1) {
     if (!p || innerSide <= 8) return;
     const { vr } = resolveDeps();
 
@@ -1951,14 +2085,15 @@
       }
     }
 
-    // 3. Direct Node Mode ('direct'): Path Contours, Bezier Tangents & Anchor Nodes
-    if (editorState.activeTool === 'direct' && selectedShapes.length > 0) {
+    // 3. Selected path anchors and handles for Direct Selection and Pen conversion.
+    const showPenAnchors = editorState.activeTool === 'pen' && !editorState.penSession;
+    if ((editorState.activeTool === 'direct' || showPenAnchors) && selectedShapes.length > 0) {
       const selNodeKeys = new Set(
         editorState.selectedNodes.map((r) => `${r.shapeId}:${r.contourIdx}:${r.nodeIdx}`)
       );
 
       for (const sh of selectedShapes) {
-        const asPath = sh.type === 'path' ? sh : convertShapeToPath(sh);
+        const asPath = editorState.activeTool === 'direct' ? directEditingPath(sh) : convertShapeToPath(sh);
         const contours = vr ? vr.getNormalizedPathContours(asPath) : (asPath.contours || []);
         const closed = asPath.closed !== false;
 
@@ -1978,7 +2113,7 @@
           }
         }
 
-        contours.forEach((nodes, cIdx) => {
+        vr.getPathAnchors(asPath).forEach((nodes, cIdx) => {
           nodes.forEach((nd, nIdx) => {
             const ax = (Number(nd.x) || 0) * innerSide;
             const ay = (Number(nd.y) || 0) * innerSide;
@@ -2021,54 +2156,55 @@
           });
         });
       }
+
+      if (editorState.activeTool === 'direct') {
+        for (const widget of getCornerWidgets(selectedShapes.filter(shape => !shape.locked), 14 / (innerSide * zoom))) {
+          const selected = isCornerSelected(widget);
+          p.stroke('#2680eb');
+          p.strokeWeight((selected ? 1.6 : 1.2) / zoom);
+          p.fill(selected ? '#2680eb' : '#141414');
+          p.ellipse(widget.x * innerSide, widget.y * innerSide, 9 / zoom, 9 / zoom);
+          p.noStroke();
+          p.fill(selected ? '#ffffff' : '#2680eb');
+          p.ellipse(widget.x * innerSide, widget.y * innerSide, 2.5 / zoom, 2.5 / zoom);
+        }
+      }
     }
 
     // 4. Pen Tool ('pen') Live Construction & Rubber-Band Preview
     if (editorState.activeTool === 'pen' && editorState.penSession && editorState.penSession.nodes.length > 0) {
       const sess = editorState.penSession;
       const nodes = sess.nodes;
-      const previewNodes = sess.hoverU !== null && sess.hoverV !== null && !sess.draggingNewHandle
-        ? [...nodes, { x: sess.hoverU, y: sess.hoverV }]
-        : nodes;
+      const closing = sess.closeHover || editorState.dragOp?.closing === true;
+      const previewNodes = !closing && sess.hover ? [...nodes, sess.hover] : nodes;
 
-      const sampled = sampleContourPoints(previewNodes, false, 20);
-      if (sampled.length >= 2) {
-        p.noFill();
-        p.stroke(52, 211, 153, 230);
-        p.strokeWeight(1.5);
-        p.beginShape();
-        for (const [sx, sy] of sampled) {
-          p.vertex(sx * innerSide, sy * innerSide);
-        }
-        p.endShape();
+      if (previewNodes.length >= 2) {
+        vr?.renderShape(p, {
+          type: 'path', closed: closing, fill: false, stroke: true,
+          strokeWeight: 1.5 / innerSide, contours: [previewNodes]
+        }, innerSide, innerSide, '#2680eb');
       }
 
       nodes.forEach((nd, idx) => {
         const ax = nd.x * innerSide;
         const ay = nd.y * innerSide;
-        if (Array.isArray(nd.in)) {
-          p.stroke(245, 158, 11, 200);
+        for (const handle of [nd.in, nd.out]) {
+          if (!handle) continue;
+          const hx = ax + handle[0] * innerSide;
+          const hy = ay + handle[1] * innerSide;
+          p.stroke(38, 128, 235);
           p.strokeWeight(1);
-          p.line(ax, ay, ax + nd.in[0] * innerSide, ay + nd.in[1] * innerSide);
-          p.fill(245, 158, 11);
+          p.line(ax, ay, hx, hy);
+          p.fill(38, 128, 235);
           p.noStroke();
-          p.ellipse(ax + nd.in[0] * innerSide, ay + nd.in[1] * innerSide, 5, 5);
-        }
-        if (Array.isArray(nd.out)) {
-          p.stroke(245, 158, 11, 200);
-          p.strokeWeight(1);
-          p.line(ax, ay, ax + nd.out[0] * innerSide, ay + nd.out[1] * innerSide);
-          p.fill(245, 158, 11);
-          p.noStroke();
-          p.ellipse(ax + nd.out[0] * innerSide, ay + nd.out[1] * innerSide, 5, 5);
+          p.ellipse(hx, hy, 5, 5);
         }
 
-        const isFirst = idx === 0;
-        p.stroke(255);
+        p.stroke(38, 128, 235);
         p.strokeWeight(1.4);
-        if (isFirst && sess.closeHover) p.fill(16, 185, 129);
-        else p.fill(59, 130, 246);
-        if (isFirst && sess.closeHover) {
+        if (idx === 0) p.noFill();
+        else p.fill(38, 128, 235);
+        if (idx === 0 && closing) {
           p.ellipse(ax, ay, 11, 11);
         } else {
           p.rect(ax - 3.5, ay - 3.5, 7, 7);
@@ -2138,12 +2274,16 @@
 
   function finalizePenPath(familyDoc, closed = false) {
     const sess = editorState.penSession;
+    if (!sess || sess.familyId !== familyDoc?.id || familyDoc.builtIn || familyDoc.protected || editorState.dragOp) {
+      return null;
+    }
+    if (closed && !canClosePenPath(sess.nodes)) return null;
     editorState.penSession = null;
     editorState.workingFamilyId = null;
     editorState.workingShapes = null;
     editorState.activeSnapGuides = { guideX: null, guideY: null };
 
-    if (!sess || !familyDoc || sess.nodes.length < 2) {
+    if (sess.nodes.length < 2) {
       return null;
     }
 
@@ -2154,8 +2294,8 @@
       closed: Boolean(closed),
       fill: Boolean(closed),
       stroke: !closed,
-      strokeWeight: closed ? 0.08 : editorState.toolDefaults.lineWeight,
-      strokeCap: 'round',
+      strokeWeight: editorState.toolDefaults.lineWeight,
+      strokeCap: editorState.toolDefaults.lineCap || 'round',
       strokeJoin: 'round',
       fillRule: 'evenodd',
       contours: [deepClone(sess.nodes)]
@@ -2182,13 +2322,171 @@
       closed: false,
       fill: false,
       stroke: true,
-      strokeWeight: 0.05,
-      strokeCap: 'round',
+      strokeWeight: editorState.toolDefaults.lineWeight,
+      strokeCap: editorState.toolDefaults.lineCap || 'round',
       strokeJoin: 'round',
       contours: [deepClone(sess.nodes)]
     };
     editorState.workingFamilyId = familyDoc.id;
     editorState.workingShapes = [...deepClone(familyDoc.shapes || []), previewPath];
+  }
+
+  function removeLastPenAnchor(familyDoc) {
+    const sess = editorState.penSession;
+    if (!sess || sess.familyId !== familyDoc.id) return false;
+    if (editorState.dragOp) return true;
+    sess.nodes.pop();
+    sess.hover = null;
+    sess.closeHover = false;
+    editorState.activeSnapGuides = { guideX: null, guideY: null };
+    if (sess.nodes.length) syncPenPreviewShapes(familyDoc);
+    else finalizePenPath(familyDoc);
+    return true;
+  }
+
+  function constrainPenVector(dx, dy) {
+    const step = Math.PI / 4;
+    const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const length = dx * cos + dy * sin;
+    return [cos * length, sin * length];
+  }
+
+  function getPenTarget(u, v, mods, familyDoc, hitRadiusNorm, sess) {
+    const first = sess?.nodes[0];
+    if (sess?.nodes.length >= 2 && Math.hypot(u - first.x, v - first.y) <= hitRadiusNorm * 1.4) {
+      editorState.activeSnapGuides = { guideX: null, guideY: null };
+      return { node: first, closing: true };
+    }
+
+    const snapped = snapPoint(u, v, {
+      enabled: editorState.snapEnabled && !mods.metaKey,
+      gridDiv: editorState.gridDiv,
+      snapPorts: editorState.snapPorts ?? undefined,
+      threshold: hitRadiusNorm,
+      objectPoints: extractObjectSnapPoints(familyDoc.shapes || [])
+    });
+    let { u: x, v: y } = snapped;
+    const previous = sess?.nodes[sess.nodes.length - 1];
+    if (mods.shiftKey && previous) {
+      const [dx, dy] = constrainPenVector(x - previous.x, y - previous.y);
+      x = roundCoord(previous.x + dx);
+      y = roundCoord(previous.y + dy);
+    }
+    editorState.activeSnapGuides = {
+      guideX: x === snapped.u ? snapped.guideX : null,
+      guideY: y === snapped.v ? snapped.guideY : null
+    };
+    return { node: { x, y }, closing: false };
+  }
+
+  function findSelectedPenAnchor(shapes, u, v, radius) {
+    let closest = null;
+    let distance = radius;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i];
+      if (!shape || shape.locked || shape.visible === false || !editorState.selectedShapeIds.includes(shape.id)) continue;
+      const path = normalizePathShape(shape);
+      (path.contours || []).forEach((nodes, contourIdx) => nodes.forEach((node, nodeIdx) => {
+        const dist = Math.hypot(u - node.x, v - node.y);
+        if (dist < distance) {
+          distance = dist;
+          closest = { path, shapeIdx: i, contourIdx, nodeIdx };
+        }
+      }));
+    }
+    return closest;
+  }
+
+  function onPenDown(u, v, mods, familyDoc, hitRadiusNorm) {
+    if (editorState.dragOp) return { handled: true };
+    let sess = editorState.penSession;
+    if (sess?.familyId !== familyDoc.id) sess = null;
+    if (sess && (mods.ctrlKey || mods.metaKey)) {
+      return { handled: true, commitShapes: finalizePenPath(familyDoc) };
+    }
+
+    const drag = { familyId: familyDoc.id, u0: u, v0: v, threshold: mods.penDragThreshold ?? hitRadiusNorm / 3 };
+    if (!sess && mods.altKey) {
+      const shapes = deepClone(familyDoc.shapes || []);
+      const hit = findSelectedPenAnchor(shapes, u, v, hitRadiusNorm * 1.25);
+      if (hit) {
+        const { path, shapeIdx, contourIdx, nodeIdx } = hit;
+        const node = path.contours[contourIdx][nodeIdx];
+        editorState.dragOp = {
+          ...drag, type: 'pen-convert-anchor', shapes, path, shapeIdx,
+          node, hadHandles: Boolean(node.in || node.out)
+        };
+        return { handled: true };
+      }
+    }
+
+    const { node, closing } = getPenTarget(u, v, mods, familyDoc, hitRadiusNorm, sess);
+    if (!sess) {
+      sess = editorState.penSession = { familyId: familyDoc.id, nodes: [], hover: null, closeHover: false };
+    }
+    const previous = sess.nodes[sess.nodes.length - 1];
+    if (!closing && previous && Math.hypot(node.x - previous.x, node.y - previous.y) < drag.threshold) {
+      return { handled: true };
+    }
+    if (!closing) sess.nodes.push(node);
+    sess.hover = null;
+    sess.closeHover = false;
+    editorState.dragOp = { ...drag, type: 'pen-handle', node, closing, originalIn: node.in };
+    syncPenPreviewShapes(familyDoc);
+    return { handled: true };
+  }
+
+  function updatePenDrag(op, u, v, mods, familyDoc) {
+    let dx = u - op.u0;
+    let dy = v - op.v0;
+    const pulled = Math.hypot(dx, dy) >= op.threshold;
+    if (mods.shiftKey) [dx, dy] = constrainPenVector(dx, dy);
+    const incoming = [roundCoord(-dx), roundCoord(-dy)];
+    const outgoing = [roundCoord(dx), roundCoord(dy)];
+    const node = op.node;
+    editorState.activeSnapGuides = { guideX: null, guideY: null };
+
+    if (op.type === 'pen-convert-anchor') {
+      op.changed = pulled || op.hadHandles;
+      if (pulled) {
+        node.in = incoming;
+        node.out = outgoing;
+      } else {
+        delete node.in;
+        delete node.out;
+      }
+      if (op.changed) delete node.curveJoin;
+      editorState.workingFamilyId = familyDoc.id;
+      editorState.workingShapes = op.shapes.slice();
+      if (op.changed) editorState.workingShapes[op.shapeIdx] = op.path;
+    } else {
+      if (op.closing) {
+        if (pulled) node.in = incoming;
+        else if (op.originalIn) node.in = op.originalIn;
+        else delete node.in;
+      } else if (pulled) {
+        node.out = outgoing;
+        if (!mods.altKey) node.in = incoming;
+      } else {
+        delete node.out;
+        if (!mods.altKey) delete node.in;
+      }
+      syncPenPreviewShapes(familyDoc);
+    }
+  }
+
+  function canClosePenPath(nodes) {
+    if (nodes.length >= 3) return true;
+    if (nodes.length !== 2) return false;
+    const [a, b] = nodes;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    // Two straight segments retrace each other. Two curved segments can enclose an area.
+    return [a.in, a.out, b.in, b.out].some(handle =>
+      handle && Math.abs(dx * handle[1] - dy * handle[0]) > 1e-8
+    );
   }
 
   /**
@@ -2202,9 +2500,10 @@
     }
 
     ensureFamilyHistory(familyDoc.id, familyDoc);
-    const baseShapes = deepClone(familyDoc.shapes || []);
     const tool = editorState.activeTool;
     if (tool !== 'curve') editorState.curveSegment=null;
+    if (tool === 'pen') return onPenDown(u, v, mods, familyDoc, hitRadiusNorm);
+    const baseShapes = deepClone(familyDoc.shapes || []);
     const objPts = extractObjectSnapPoints(baseShapes, editorState.selectedShapeIds);
     const effSnapPorts = typeof editorState.snapPorts === 'boolean'
       ? editorState.snapPorts
@@ -2222,7 +2521,7 @@
       for (let i=baseShapes.length-1;i>=0;i--) {
         const shape=baseShapes[i];
         if (!shape || shape.locked || shape.visible === false) continue;
-        const path=normalizePathShape(shape), hit=findClosestSegmentOnPath(path,u,v);
+        const path=expandPathCorners(normalizePathShape(shape)), hit=findClosestSegmentOnPath(path,u,v);
         if (!hit || hit.dist>hitRadiusNorm) continue;
         const span=getCurveSpan(path,hit.contourIdx,hit.segIdx), previous=editorState.curveSegment;
         const same=previous?.familyId===familyDoc.id && previous.shapeId===shape.id && previous.contourIdx===hit.contourIdx && previous.segIdx===span.start;
@@ -2244,36 +2543,6 @@
         return {handled:true,commitShapes:baseShapes,curveLimited:result.limited,curveAngle:result.fraction*360,curveCycleFraction:editorState.toolDefaults.curveCycle && !mods.shiftKey ? fraction : undefined};
       }
       return {handled:true};
-    }
-
-    // --- PEN TOOL ('pen') ---
-    if (tool === 'pen') {
-      if (!editorState.penSession || editorState.penSession.familyId !== familyDoc.id) {
-        editorState.penSession = {
-          familyId: familyDoc.id,
-          nodes: [{ x: snapped.u, y: snapped.v }],
-          draggingNewHandle: true,
-          hoverU: snapped.u,
-          hoverV: snapped.v,
-          closeHover: false
-        };
-        editorState.dragOp = { type: 'pen-handle', nodeIdx: 0 };
-        syncPenPreviewShapes(familyDoc);
-        return { handled: true };
-      }
-
-      const sess = editorState.penSession;
-      const first = sess.nodes[0];
-      if (sess.nodes.length >= 3 && Math.hypot(u - first.x, v - first.y) <= hitRadiusNorm * 1.4) {
-        const committed = finalizePenPath(familyDoc, true);
-        return { handled: true, commitShapes: committed };
-      }
-
-      sess.nodes.push({ x: snapped.u, y: snapped.v });
-      sess.draggingNewHandle = true;
-      editorState.dragOp = { type: 'pen-handle', nodeIdx: sess.nodes.length - 1 };
-      syncPenPreviewShapes(familyDoc);
-      return { handled: true };
     }
 
     // --- PARAMETRIC CREATION TOOLS ('rect', 'ellipse', 'polygon', 'arc', 'line') ---
@@ -2298,12 +2567,18 @@
     if (tool === 'direct') {
       const selSet = new Set(editorState.selectedShapeIds);
       const selectedShapes = baseShapes.filter((s) => s && selSet.has(s.id) && !s.locked && s.visible !== false);
+      const widgets = getCornerWidgets(selectedShapes, mods.cornerOffset ?? hitRadiusNorm * 1.5);
+      const widget = getWidgetAt(widgets, u, v, mods.cornerHitRadius ?? hitRadiusNorm * 0.7);
+      if (widget) {
+        beginCornerDrag(widget, widgets, baseShapes, u, v, mods, familyDoc);
+        return { handled: true };
+      }
 
       // 1. Hit-test Bezier handles ('in' / 'out') on selected path shapes
       for (const sh of selectedShapes) {
         if (sh.type !== 'path') continue;
         const { vr } = resolveDeps();
-        const contours = vr ? vr.getNormalizedPathContours(sh) : (sh.contours || []);
+        const contours = vr ? vr.getPathAnchors(sh) : (sh.contours || []);
         for (let cIdx = 0; cIdx < contours.length; cIdx++) {
           const nodes = contours[cIdx];
           for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
@@ -2352,9 +2627,9 @@
       for (let sIdx = baseShapes.length - 1; sIdx >= 0; sIdx--) {
         const sh = baseShapes[sIdx];
         if (!sh || (!selSet.has(sh.id) && !mods.shiftKey) || sh.locked || sh.visible === false) continue;
-        const asPath = sh.type === 'path' ? sh : convertShapeToPath(sh);
+        const asPath = directEditingPath(sh);
         const { vr } = resolveDeps();
-        const contours = vr ? vr.getNormalizedPathContours(asPath) : (asPath.contours || []);
+        const contours = vr ? vr.getPathAnchors(asPath) : (asPath.contours || []);
         for (let cIdx = 0; cIdx < contours.length; cIdx++) {
           const nodes = contours[cIdx];
           for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
@@ -2384,8 +2659,7 @@
                 type: 'move-nodes',
                 u0: nd.x,
                 v0: nd.y,
-                baseShapes: deepClone(baseShapes),
-                convertedOnDown: sh.type !== 'path'
+                baseShapes: deepClone(baseShapes)
               };
               editorState.workingFamilyId = familyDoc.id;
               editorState.workingShapes = deepClone(baseShapes);
@@ -2399,9 +2673,7 @@
       if (mods.altKey && selectedShapes.length === 1) {
         const targetIdx = baseShapes.findIndex((s) => s && s.id === selectedShapes[0].id);
         if (targetIdx >= 0) {
-          const asPath = baseShapes[targetIdx].type === 'path'
-            ? baseShapes[targetIdx]
-            : convertShapeToPath(baseShapes[targetIdx]);
+          const asPath = expandPathCorners(directEditingPath(baseShapes[targetIdx]));
           const closest = findClosestSegmentOnPath(asPath, u, v);
           if (closest && closest.dist <= hitRadiusNorm * 1.6) {
             const subdivided = subdividePathSegment(asPath, closest.contourIdx, closest.segIdx, closest.t);
@@ -2517,28 +2789,27 @@
   function onPointerMove(u, v, mods, familyDoc, hitRadiusNorm = 0.028) {
     if (!familyDoc || familyDoc.builtIn || familyDoc.protected) return false;
 
-    // Pen rubber-band hover when not actively dragging
-    if (editorState.activeTool === 'pen' && editorState.penSession && !editorState.dragOp) {
-      const sess = editorState.penSession;
-      const effSnapPorts = typeof editorState.snapPorts === 'boolean'
-        ? editorState.snapPorts
-        : (editorState.gridDiv === 0 || (editorState.gridDiv % 3 === 0));
-      const snapped = snapPoint(u, v, {
-        enabled: editorState.snapEnabled && !mods.metaKey,
-        gridDiv: editorState.gridDiv,
-        snapPorts: effSnapPorts,
-        threshold: hitRadiusNorm,
-        objectPoints: extractObjectSnapPoints(familyDoc.shapes || [])
-      });
-      sess.hoverU = snapped.u;
-      sess.hoverV = snapped.v;
-      sess.closeHover = sess.nodes.length >= 3 &&
-        Math.hypot(u - sess.nodes[0].x, v - sess.nodes[0].y) <= hitRadiusNorm * 1.4;
-      editorState.activeSnapGuides = { guideX: snapped.guideX, guideY: snapped.guideY };
+    const op = editorState.dragOp;
+    if (op?.type === 'live-corner') {
+      if (op.familyId !== familyDoc.id) return false;
+      updateCornerDrag(op, u, v);
+      return true;
+    }
+    if (op?.type === 'pen-handle' || op?.type === 'pen-convert-anchor') {
+      if (op.familyId !== familyDoc.id) return false;
+      updatePenDrag(op, u, v, mods, familyDoc);
       return true;
     }
 
-    const op = editorState.dragOp;
+    // Pen rubber-band hover when not actively dragging
+    const sess = editorState.penSession;
+    if (editorState.activeTool === 'pen' && sess?.familyId === familyDoc.id && !op) {
+      const { node, closing } = getPenTarget(u, v, mods, familyDoc, hitRadiusNorm, sess);
+      sess.hover = node;
+      sess.closeHover = closing;
+      return true;
+    }
+
     if (!op) {
       editorState.activeSnapGuides = { guideX: null, guideY: null };
       return false;
@@ -2556,29 +2827,6 @@
       objectPoints: objPts
     });
     editorState.activeSnapGuides = { guideX: snapped.guideX, guideY: snapped.guideY };
-
-    if (op.type === 'pen-handle' && editorState.penSession) {
-      const nd = editorState.penSession.nodes[op.nodeIdx];
-      if (nd) {
-        let dx = u - nd.x;
-        let dy = v - nd.y;
-        if (Math.hypot(dx, dy) > 0.008) {
-          if (mods.shiftKey) {
-            const len = Math.hypot(dx, dy);
-            const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-            dx = Math.cos(a) * len;
-            dy = Math.sin(a) * len;
-          }
-          nd.out = [roundCoord(dx), roundCoord(dy)];
-          nd.in = [roundCoord(-dx), roundCoord(-dy)];
-        } else {
-          delete nd.out;
-          delete nd.in;
-        }
-        syncPenPreviewShapes(familyDoc);
-      }
-      return true;
-    }
 
     if (op.type === 'create-shape') {
       op.u1 = snapped.u;
@@ -2610,7 +2858,8 @@
       } else if (op.shapeType === 'line') {
         created = createLineFromDrag(op.u0, op.v0, op.u1, op.v1, {
           ...common,
-          strokeWeight: editorState.toolDefaults.lineWeight
+          strokeWeight: editorState.toolDefaults.lineWeight,
+          strokeCap: editorState.toolDefaults.lineCap
         });
       }
 
@@ -2738,18 +2987,26 @@
     return false;
   }
 
-  function onPointerUp(familyDoc) {
+  function onPointerUp(familyDoc, pointer) {
     const op = editorState.dragOp;
+    const penDrag = op?.type === 'pen-handle' || op?.type === 'pen-convert-anchor';
+    if (penDrag && op.familyId === familyDoc?.id && !familyDoc.builtIn && !familyDoc.protected) {
+      if (pointer) updatePenDrag(op, pointer.u, pointer.v, pointer, familyDoc);
+      else if (op.type === 'pen-convert-anchor' && op.changed === undefined) {
+        updatePenDrag(op, op.u0, op.v0, {}, familyDoc);
+      }
+    }
+    if (op?.type === 'live-corner' && op.familyId === familyDoc?.id && !familyDoc.builtIn && !familyDoc.protected) {
+      if (pointer) updateCornerDrag(op, pointer.u, pointer.v);
+      else updateCornerDraft(op);
+    }
     editorState.dragOp = null;
     editorState.activeSnapGuides = { guideX: null, guideY: null };
 
     if (!op || !familyDoc) return { commitShapes: null };
 
     if (op.type === 'pen-handle') {
-      if (editorState.penSession) {
-        editorState.penSession.draggingNewHandle = false;
-      }
-      return { commitShapes: null };
+      return { commitShapes: op.closing ? finalizePenPath(familyDoc, true) : null };
     }
 
     if (op.type === 'marquee') {
@@ -2773,8 +3030,8 @@
           const { vr } = resolveDeps();
           for (const sh of (op.baseShapes || [])) {
             if (!sh || sh.locked || sh.visible===false) continue;
-            const asPath=sh.type==='path'?sh:convertShapeToPath(sh);
-            const contours = vr ? vr.getNormalizedPathContours(asPath) : (asPath.contours || []);
+            const asPath = directEditingPath(sh);
+            const contours = vr ? vr.getPathAnchors(asPath) : (asPath.contours || []);
             contours.forEach((nodes, cIdx) => {
               nodes.forEach((nd, nIdx) => {
                 if (nd.x >= minX && nd.x <= maxX && nd.y >= minY && nd.y <= maxY) {
@@ -2797,6 +3054,22 @@
     editorState.workingFamilyId = null;
     editorState.workingShapes = null;
 
+    if (op.type === 'live-corner') {
+      if (!op.changed || !draft || op.familyId !== familyDoc.id || familyDoc.builtIn || familyDoc.protected) {
+        return { commitShapes: null };
+      }
+      const id = op.hit.shapeId;
+      const current = familyDoc.shapes.find(shape => shape.id === id);
+      const original = op.baseShapes.find(shape => shape.id === id);
+      if (JSON.stringify(current) !== JSON.stringify(original)) return { commitShapes: null };
+      const replacement = draft.find(shape => shape.id === id);
+      return { commitShapes: familyDoc.shapes.map(shape => shape.id === id ? replacement : shape) };
+    }
+
+    if (op.type === 'pen-convert-anchor' && (op.familyId !== familyDoc.id || familyDoc.builtIn || familyDoc.protected)) {
+      return { commitShapes: null };
+    }
+
     if (op.type === 'create-shape') {
       if (op.createdShape && draft) {
         editorState.selectedShapeIds = [op.createdShape.id];
@@ -2806,7 +3079,7 @@
       return { commitShapes: null };
     }
 
-    if ((op.changed || op.convertedOnDown) && draft) {
+    if (op.changed && draft) {
       return { commitShapes: draft };
     }
     return { commitShapes: null };
@@ -2824,9 +3097,9 @@
       for (let i = shapes.length - 1; i >= 0; i--) {
         const sh = shapes[i];
         if (!sh || !editorState.selectedShapeIds.includes(sh.id) || sh.locked) continue;
-        const asPath = sh.type === 'path' ? sh : convertShapeToPath(sh);
+        const asPath = directEditingPath(sh);
         const { vr } = resolveDeps();
-        const contours = vr ? vr.getNormalizedPathContours(asPath) : (asPath.contours || []);
+        const contours = vr ? vr.getPathAnchors(asPath) : (asPath.contours || []);
         for (let cIdx = 0; cIdx < contours.length; cIdx++) {
           const nodes = contours[cIdx];
           for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
@@ -2838,9 +3111,10 @@
           }
         }
         // Double-click on segment subdivides & adds a node!
-        const closest = findClosestSegmentOnPath(asPath, u, v);
+        const expanded = expandPathCorners(asPath);
+        const closest = findClosestSegmentOnPath(expanded, u, v);
         if (closest && closest.dist <= hitRadiusNorm * 1.5) {
-          shapes[i] = subdividePathSegment(asPath, closest.contourIdx, closest.segIdx, closest.t);
+          shapes[i] = subdividePathSegment(expanded, closest.contourIdx, closest.segIdx, closest.t);
           editorState.selectedNodes = [{
             shapeId: shapes[i].id,
             contourIdx: closest.contourIdx,
@@ -2916,6 +3190,9 @@
     getActiveShapesForFamily,
     resetTransientForFamilySwitch,
     finalizePenPath,
+    canClosePenPath,
+    removeLastPenAnchor,
+    cycleLiveCornerStyle,
     renderEditorOverlay,
     onPointerDown,
     onPointerMove,

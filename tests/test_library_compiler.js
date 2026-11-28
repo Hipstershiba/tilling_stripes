@@ -136,6 +136,17 @@ const chiralMeta = global.window.TileRegistry.getFamilyById('custom-chiral-f');
 assert(chiralMeta, 'Expected custom-chiral-f in TileRegistry');
 assert.deepStrictEqual(chiralMeta.tileIds, [85, 86, 87, 88, 89, 90, 91, 92]);
 
+const original = LibraryCompiler.compileLibrary(customDoc);
+Object.assign(customDoc.families.at(-1).shapes[0], { stroke: true, strokeWeight: 0.12, strokeCap: 'square' });
+const incremental = LibraryCompiler.compileLibrary(customDoc, original);
+const rebuilt = LibraryCompiler.compileLibrary(customDoc);
+assert.deepStrictEqual(incremental.idMeta, rebuilt.idMeta);
+assert.deepStrictEqual(incremental.TILE_D4_MAP, rebuilt.TILE_D4_MAP);
+assert.deepStrictEqual(incremental.TILE_NAMES, rebuilt.TILE_NAMES);
+assert.strictEqual(incremental.TILE_RENDERERS[0], original.TILE_RENDERERS[0], 'Unedited renderers are reused');
+assert.strictEqual(incremental.TILE_RENDERERS[84], original.TILE_RENDERERS[84]);
+assert.notStrictEqual(incremental.TILE_RENDERERS[85], original.TILE_RENDERERS[85], 'Edited stroke invalidates its renderer');
+
 // Generate a Mandala D4 mosaic using ONLY the chiral 8-variant family:
 // Diagonal stabilizer subtile cells have no invariant variant in asymmetric_8, so Mandala D4 must use #84 Empty Tile!
 const mosaic = global.window.MosaicEngine.generateMosaic(

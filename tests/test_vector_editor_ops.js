@@ -189,6 +189,7 @@ approx(starShape.rx, 0.35, 1e-5);
 
 const diagLine = VectorEditor.createLineFromDrag(-0.3, -0.3, 0.28, 0.21, { shiftKey: true, strokeWeight: 0.12 });
 assert.strictEqual(diagLine.type, 'line');
+assert.strictEqual(VectorEditor.createLineFromDrag(0, 0, 0.3, 0.3).strokeWeight, 0.08);
 approx(Math.abs(diagLine.x2 - diagLine.x1), Math.abs(diagLine.y2 - diagLine.y1), 1e-4, 'Shift-line snaps to 45°');
 
 const ribbonArc = VectorEditor.createArcFromDrag(-0.5, -0.5, -0.5 + 2 / 3, -0.45, { innerRatio: 0.5, mode: 'pie' });
@@ -449,7 +450,8 @@ VectorEditor.onPointerMove(0.45, 0.35, {}, liveDoc, 0.03); // pull smooth Bezier
 VectorEditor.onPointerUp(liveDoc);
 VectorEditor.onPointerDown(0, -0.1, {}, liveDoc, 0.03);
 VectorEditor.onPointerUp(liveDoc);
-const penCloseRes = VectorEditor.onPointerDown(-0.4, 0.4, {}, liveDoc, 0.03); // click first node -> closes!
+VectorEditor.onPointerDown(-0.4, 0.4, {}, liveDoc, 0.03);
+const penCloseRes = VectorEditor.onPointerUp(liveDoc); // release on first node to close
 assert.ok(penCloseRes.commitShapes && penCloseRes.commitShapes.length === 2, 'Closing Pen path must commit 2nd shape');
 assert.strictEqual(penCloseRes.commitShapes[1].closed, true);
 liveDoc.shapes = penCloseRes.commitShapes;
@@ -479,6 +481,79 @@ assert.notStrictEqual(pasted.newIds[0], liveDoc.shapes[0].id);
 const duped = VectorEditor.duplicateSelectedShapes(pasted.shapes, pasted.newIds);
 assert.strictEqual(duped.shapes.length, 3);
 console.log('✓ Interactive pointer state machine, Pen Bezier closure, per-family Undo/Redo, and Clipboard verified.');
+
+{
+  const ve = VectorEditor;
+  const doc = { id: 'pen-gestures', shapes: [] };
+  ve.resetTransientForFamilySwitch(doc.id);
+  ve.state.activeTool = 'pen';
+  ve.state.snapEnabled = true;
+  const down = (x, y, mods = {}) => ve.onPointerDown(x, y, mods, doc, 0.028);
+  const move = (x, y, mods = {}) => ve.onPointerMove(x, y, mods, doc, 0.028);
+  const up = (pointer) => ve.onPointerUp(doc, pointer).commitShapes;
+
+  down(0.02, 0.015);
+  move(0.023, 0.016);
+  up({ u: 0.023, v: 0.016 });
+  assert.deepStrictEqual(ve.state.penSession.nodes[0], { x: 0, y: 0 }, 'Snap and click jitter cannot create handles');
+  ve.state.snapEnabled = false;
+  move(0.3, 0.16, { shiftKey: true });
+  const hover = ve.state.penSession.hover;
+  assert.strictEqual(hover.x, hover.y, 'Shift constrains the prospective segment');
+  down(0.3, 0.16, { shiftKey: true });
+  assert.deepStrictEqual(ve.state.penSession.nodes[1], hover, 'Hover and placement agree');
+  move(0.4, 0.18, { shiftKey: true });
+  move(0.3, 0.16, { altKey: true });
+  assert.deepStrictEqual(ve.state.penSession.nodes[1].in, [-0.1, 0], 'Retracting the outgoing handle with Alt preserves the incoming handle');
+  assert.strictEqual(ve.state.penSession.nodes[1].out, undefined);
+  move(0.3, 0.26, { altKey: true });
+  up({ u: 0.3, v: 0.26, altKey: true });
+  const second = ve.state.penSession.nodes[1];
+  assert.deepStrictEqual(second.in, [-0.1, 0], 'Alt preserves the incoming handle');
+  assert.deepStrictEqual(second.out, [0, 0.1]);
+  down(0.43, -0.15);
+  up();
+  assert.strictEqual(ve.removeLastPenAnchor(doc), true);
+  assert.strictEqual(ve.getActiveShapesForFamily(doc)[0].contours[0].length, 2, 'Backspace updates the live draft');
+  ve.state.toolDefaults.lineWeight = 0.14;
+  ve.state.toolDefaults.lineCap = 'square';
+  const open = down(-0.3, -0.2, { ctrlKey: true }).commitShapes[0];
+  assert.strictEqual(open.closed, false);
+  assert.strictEqual(open.contours[0].length, 2);
+  assert.strictEqual(open.strokeWeight, 0.14);
+  assert.strictEqual(open.strokeCap, 'square');
+  ve.state.toolDefaults.lineWeight = 0.08;
+  ve.state.toolDefaults.lineCap = null;
+
+  down(-0.3, 0);
+  up({ u: -0.3, v: -0.2 });
+  down(0.3, 0);
+  up({ u: 0.3, v: 0.2 });
+  const firstOut = ve.state.penSession.nodes[0].out.slice();
+  move(-0.3, 0);
+  assert.strictEqual(ve.state.penSession.closeHover, true);
+  assert.strictEqual(down(-0.3, 0).commitShapes, undefined, 'Closing stays provisional until release');
+  const closed = up({ u: -0.22, v: -0.12 })[0];
+  assert.strictEqual(closed.closed, true);
+  assert.strictEqual(closed.contours[0].length, 2, 'Closing reuses the first anchor');
+  assert.deepStrictEqual(closed.contours[0][0].out, firstOut);
+  assert.deepStrictEqual(closed.contours[0][0].in, [-0.08, 0.12]);
+
+  doc.shapes = [open];
+  ve.state.selectedShapeIds = [open.id];
+  down(0, 0, { altKey: true });
+  move(0, 0.15, { altKey: true });
+  assert.deepStrictEqual(ve.getActiveShapesForFamily(doc)[0].contours[0][0].out, [0, 0.15]);
+  assert.deepStrictEqual(open.contours[0][0], { x: 0, y: 0 }, 'A conversion preview cannot mutate the document');
+  move(0, 0);
+  assert.strictEqual(up(), null, 'Returning to a corner before release preserves it');
+  down(0, 0, { altKey: true });
+  doc.shapes = up({ u: 0.12, v: 0.13, altKey: true });
+  assert.strictEqual(doc.shapes[0].id, open.id);
+  assert.deepStrictEqual(doc.shapes[0].contours[0][0].in, [-0.12, -0.13]);
+  down(0, 0, { altKey: true });
+  assert.deepStrictEqual(up()[0].contours[0][0], { x: 0, y: 0 }, 'Alt-click removes the two handles');
+}
 
 // ----------------------------------------------------------------------------
 // 8. End-to-End Fase C Acceptance Test:
@@ -822,3 +897,119 @@ console.log('Semicircle, free fractions, grouped persistence, D4 and repeated pr
   assert.equal(JSON.stringify(doc),before);
 }
 console.log('Direct Selection Shift addition across objects and marquee PASSED');
+
+{
+  const ve = VectorEditor;
+  const vr = require('../core/vector_renderer.js');
+  const { sanitizeShape } = require('../core/library_compiler.js');
+  const rect = { id: 'corner-rect', type: 'rect', x: -.4, y: -.3, w: .8, h: .6, fill: true };
+  const doc = { id: 'live-corner-gestures', clipToTile: true, shapes: [rect] };
+  ve.resetTransientForFamilySwitch(doc.id);
+  ve.state.activeTool = 'direct';
+  ve.state.snapEnabled = false;
+  ve.state.selectedShapeIds = [rect.id];
+  const ui = { cornerOffset: .035, cornerHitRadius: .014 };
+  const root = [-.4, -.3];
+  const interactionPoint = (size = 0) => root.map(value => value + ui.cornerOffset / Math.SQRT2 + size);
+  const down = ([u, v], mods = {}) => ve.onPointerDown(u, v, { ...ui, ...mods }, doc, .022);
+  const move = ([u, v]) => ve.onPointerMove(u, v, {}, doc, .022);
+  const release = () => ve.onPointerUp(doc).commitShapes;
+
+  down(interactionPoint());
+  assert.strictEqual(ve.state.dragOp.type, 'live-corner');
+  move(interactionPoint(.13));
+  const preview = ve.getActiveShapesForFamily(doc)[0];
+  assert.strictEqual(doc.shapes[0], rect);
+  assert(preview.contours[0].every(node => node.corner.size === .13));
+  assert.strictEqual(vr.getPathAnchors(preview)[0].length, 4);
+  assert.strictEqual(vr.getNormalizedPathContours(preview)[0].length, 8);
+  assert(vr.getNormalizedPathContours(preview)[0][0].out[0] === 0);
+  assert(Math.abs(vr.getNormalizedPathContours(preview)[0][0].out[1] + vr.KAPPA * .13) < 1e-6);
+  doc.shapes = release();
+  ve.recordFamilySnapshot(doc.id, doc.shapes, doc.clipToTile);
+  const round = doc.shapes[0];
+
+  down(interactionPoint(.13), { altKey: true });
+  doc.shapes = release();
+  const inverted = vr.getNormalizedPathContours(doc.shapes[0])[0];
+  assert(doc.shapes[0].contours[0].every(node => node.corner.style === 'inverted'));
+  assert(inverted[0].out[0] > 0 && inverted[0].out[1] === 0);
+  down(interactionPoint(.13));
+  assert(ve.cycleLiveCornerStyle(1));
+  doc.shapes = release();
+  assert(doc.shapes[0].contours[0].every(node => node.corner.style === 'chamfer'));
+  assert(vr.getNormalizedPathContours(doc.shapes[0])[0].every(node => !node.in && !node.out));
+
+  down(root);
+  assert.strictEqual(release(), null, 'Selecting an anchor does not add a history entry');
+  down(interactionPoint(.13));
+  move(interactionPoint(.21));
+  doc.shapes = release();
+  assert.deepStrictEqual(doc.shapes[0].contours[0].map(node => node.corner.size), [.21, .13, .13, .13]);
+  down(interactionPoint(.21));
+  move(interactionPoint(2));
+  doc.shapes = release();
+  assert.strictEqual(doc.shapes[0].contours[0][0].corner.size, .47, 'The neighboring radius stays fixed when reaching the side limit');
+  down(interactionPoint(.47));
+  move(interactionPoint(-.2));
+  doc.shapes = release();
+  assert.strictEqual(doc.shapes[0].contours[0][0].corner.size, 0);
+
+  const turned = vr.transformShapeD4(round, 'mx');
+  assert.deepStrictEqual(turned.contours[0][0].corner, round.contours[0][0].corner);
+  assert.deepStrictEqual(sanitizeShape(JSON.parse(JSON.stringify(turned)), 0).contours, turned.contours);
+  const svg = new SimpleSVG(100, 100);
+  vr.renderNormalizedShapes(svg, [turned], 100, 100, 0, '#111111', false);
+  assert(svg.toSVGString().includes('C '), 'SVG uses the cubic geometry of dynamic corners');
+  ve.recordFamilySnapshot(doc.id, doc.shapes, doc.clipToTile);
+  assert.deepStrictEqual(ve.stepUndo(doc.id, doc).shapes, [round]);
+}
+console.log('Live corners: group and individual drags, limits, styles, D4, persistence and undo PASSED');
+
+{
+  const k = VectorRenderer.KAPPA;
+  // Four-anchor ribbon: two straight caps joined to concentric cubic arcs.
+  const ribbon = { id: 'curved-ribbon', type: 'path', closed: true, fill: true, contours: [[
+    { x: 1 / 6, y: -.5, in: [0, 2 * k / 3] },
+    { x: .5, y: -.5, out: [0, k] },
+    { x: -.5, y: .5, in: [k, 0] },
+    { x: -.5, y: 1 / 6, out: [2 * k / 3, 0] }
+  ]] };
+  const doc = { id: 'curved-ribbon-corners', shapes: [ribbon] };
+  const ve = VectorEditor;
+  ve.resetTransientForFamilySwitch(doc.id);
+  ve.state.activeTool = 'direct';
+  ve.state.snapEnabled = false;
+  ve.state.selectedShapeIds = [ribbon.id];
+  ve.state.selectedNodes = [{shapeId: ribbon.id, contourIdx: 0, nodeIdx: 0}];
+  const cornerOffset = .04;
+  const x = 1 / 6 + cornerOffset / Math.SQRT2;
+  const y = -.5 + cornerOffset / Math.SQRT2;
+  ve.onPointerDown(x, y, {cornerOffset, cornerHitRadius: .012}, doc);
+  assert.strictEqual(ve.state.dragOp.type, 'live-corner', 'A cubic tangent at a straight cap is eligible');
+  ve.onPointerMove(x + .1, y + .1, {}, doc);
+  const changed = ve.onPointerUp(doc).commitShapes[0];
+  assert.strictEqual(changed.contours[0][0].corner.size, .1);
+  assert.deepStrictEqual(changed.contours[0].slice(1), ribbon.contours[0].slice(1));
+
+  const result = VectorRenderer.getNormalizedPathContours(changed)[0];
+  assert.strictEqual(result.length, 5);
+  const trimmed = result[0];
+  assert(trimmed.y > -.5 && trimmed.x < 1 / 6, 'The trim point stays on the original inner cubic');
+  const incoming = trimmed.in.map(value => -value);
+  const outgoing = trimmed.out;
+  assert(Math.abs(incoming[0] * outgoing[1] - incoming[1] * outgoing[0]) < 1e-8);
+  assert(incoming[0] * outgoing[0] + incoming[1] * outgoing[1] > 0, 'The fillet follows the incoming tangent');
+  assert(Math.abs(result[1].x - (1 / 6 + .1)) < 1e-6 && result[1].y === -.5);
+  assert(result[1].in[1] === 0, 'The fillet meets the straight cap tangentially');
+  assert.deepStrictEqual(result[2], ribbon.contours[0][1], 'The untouched outer cubic keeps its handles');
+  assert.deepStrictEqual(result[3], ribbon.contours[0][2]);
+
+  const ellipse = ve.convertShapeToPath({ id: 'smooth', type: 'ellipse', cx: 0, cy: 0, rx: .25, ry: .2 });
+  assert(VectorRenderer.getPathCorners(ellipse.contours[0], true).every(corner => corner === null),
+    'Smooth Bézier joins do not show corner controls');
+  changed.contours[0][0].corner.size = 0;
+  assert.deepStrictEqual(VectorRenderer.getNormalizedPathContours(changed)[0].map(({corner, ...node}) => node), ribbon.contours[0],
+    'Returning the radius to zero restores the original cubic handles');
+}
+console.log('Live corners at straight-to-Bézier joins and smooth-anchor exclusion PASSED');

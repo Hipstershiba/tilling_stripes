@@ -729,7 +729,7 @@ function setup() {
     if (StudioState.studioMode === 'tiles' && StudioState.activeTool !== 'pan' && !StudioState.isSpaceDown) {
       e.preventDefault();
       const point = canvasPointFromEvent(e);
-      window.SubtileStudioUI?.handleViewportDoubleClick(point.x, point.y, StudioState);
+      window.SubtileStudioUI?.handleViewportDoubleClick(point.x, point.y, StudioState, e);
     }
   });
 
@@ -780,12 +780,23 @@ function setup() {
         shouldPersistStudio = true;
       }
 
-      buildTileThumbnails();
-      renderSwatchesPanel();
-      renderEditBrushPalette();
+      const studio = window.SubtileStudioUI;
+      const strokeOnly = evt.reason === 'update-family-stroke' && evt.hasSameVariantLayout &&
+        !shouldPersistStudio && studio?.isTilesMode();
+      const updatedThumbnails = buildTileThumbnails();
+      if (strokeOnly) {
+        document.querySelectorAll('img[data-thumb-tile-id]').forEach((img) => {
+          const tileId = Number(img.dataset.thumbTileId);
+          if (updatedThumbnails.has(tileId)) img.src = StudioState.thumbnailCache.get(tileId);
+        });
+        studio.refreshStrokePreviews();
+      } else {
+        renderSwatchesPanel();
+        renderEditBrushPalette();
+        studio?.refresh();
+        syncEditWorkspaceUI();
+      }
       renderSupertileBuilderCanvas();
-      window.SubtileStudioUI?.refresh();
-      syncEditWorkspaceUI();
       if (shouldPersistStudio && evt.reason !== 'hydrate-idb') {
         saveStudioStateToStorage();
       }
@@ -1711,20 +1722,19 @@ function renderHistoryUI() {
 // Thumbnails & Swatches Panel
 // ============================================================================
 
-const thumbnailSignatures = new Map();
+const thumbnailRenderers = new Map();
 function buildTileThumbnails() {
   const renderers = window.TileRegistry.TILE_RENDERERS;
+  const updated = new Set();
   const size = 64;
   const pad = size * 0.08;
 
   for (const id of StudioState.thumbnailCache.keys()) {
-    if (id >= renderers.length) { StudioState.thumbnailCache.delete(id); thumbnailSignatures.delete(id); }
+    if (id >= renderers.length) { StudioState.thumbnailCache.delete(id); thumbnailRenderers.delete(id); }
   }
   for (let id = 0; id < renderers.length; id++) {
-    const family = window.TileRegistry.getFamilyForTile(id);
-    const doc = family && window.LibraryStore?.getFamilyById(family.id);
-    const signature = JSON.stringify([family?.id, family?.tileIds, doc]);
-    if (StudioState.thumbnailCache.has(id) && thumbnailSignatures.get(id) === signature) continue;
+    const renderer = renderers[id];
+    if (StudioState.thumbnailCache.has(id) && thumbnailRenderers.get(id) === renderer) continue;
     const gfx = createGraphics(size, size);
     gfx.pixelDensity(1);
     gfx.clear();
@@ -1741,13 +1751,15 @@ function buildTileThumbnails() {
       gfx.stroke(239, 68, 68, 185);
       gfx.line(-s / 2 + 3, s / 2 - 3, s / 2 - 3, -s / 2 + 3);
     } else {
-      renderers[id](gfx, size, size, pad, color(230, 228, 224));
+      renderer(gfx, size, size, pad, color(230, 228, 224));
     }
     gfx.pop();
     StudioState.thumbnailCache.set(id, gfx.canvas.toDataURL());
-    thumbnailSignatures.set(id, signature);
+    thumbnailRenderers.set(id, renderer);
+    updated.add(id);
     gfx.remove();
   }
+  return updated;
 }
 
 const generatorUiState = {expanded: new Set(), collapsedGroups: new Set(), isolation: null};
@@ -1831,7 +1843,7 @@ function renderSwatchesPanel() {
       const all = selected === fam.tileIds.length;
       const card = document.createElement('div'); card.className = 'family-swatch-card ' + (all ? 'family-all' : selected ? 'family-partial' : 'family-none');
       const header = document.createElement('div'); header.className = 'family-card-header';
-      const preview = document.createElement('img'); preview.className = 'generator-family-preview'; preview.alt = ''; preview.src = StudioState.thumbnailCache.get(fam.tileIds[0]) || ''; header.appendChild(preview);
+      const preview = document.createElement('img'); preview.className = 'generator-family-preview'; preview.alt = ''; preview.src = StudioState.thumbnailCache.get(fam.tileIds[0]) || ''; preview.dataset.thumbTileId = fam.tileIds[0]; header.appendChild(preview);
       const toggle = button(fam.name, 'family-toggle-btn', `${fam.name}: ${selected} de ${fam.tileIds.length} variantes permitidas`, fam.id + ':toggle', () => {
         fam.tileIds.forEach(id => all ? StudioState.allowedTiles.delete(id) : StudioState.allowedTiles.add(id)); renderSwatchesPanel(); regenerateMosaic(true);
       });
@@ -1867,6 +1879,7 @@ function renderSwatchesPanel() {
         });
         swatch.setAttribute('role', 'checkbox'); swatch.setAttribute('aria-checked', String(active));
         const img = document.createElement('img'); img.src = StudioState.thumbnailCache.get(id) || ''; img.alt = '';
+        img.dataset.thumbTileId = id;
         const badge = document.createElement('span'); badge.className = 'tile-swatch-id'; badge.textContent = id;
         swatch.appendChild(img); swatch.appendChild(badge); grid.appendChild(swatch);
       }
@@ -2334,10 +2347,11 @@ function clearFrozenCells() {
   redraw();
 }
 
-function mouseMoved() {
+function mouseMoved(e) {
   if (window.WorkspaceNavigation?.isLibraryOpen() || window.LibraryExport?.isOpen()) return;
   if (StudioState.studioMode === 'tiles') {
-    window.SubtileStudioUI?.handleViewportMouseMoved(mouseX, mouseY, StudioState);
+    const point = canvasPointFromEvent(e);
+    window.SubtileStudioUI?.handleViewportMouseMoved(point.x, point.y, StudioState, e);
     return;
   }
   const hit = getCanvasHitCell(mouseX, mouseY);
@@ -3027,7 +3041,7 @@ function mouseDragged(e) {
       !StudioState.isSpaceDown
     ) {
       const point = canvasPointFromEvent(e);
-      window.SubtileStudioUI?.handleViewportMouseDragged(point.x, point.y, StudioState);
+      window.SubtileStudioUI?.handleViewportMouseDragged(point.x, point.y, StudioState, e);
     }
     return;
   }
@@ -3785,6 +3799,7 @@ function renderEditBrushPalette() {
 
         const img = document.createElement('img');
         img.src = StudioState.thumbnailCache.get(tileId) || '';
+        img.dataset.thumbTileId = tileId;
         img.alt = tileNames[tileId] || `Tile ${tileId}`;
 
         const idBadge = document.createElement('span');
@@ -5417,7 +5432,8 @@ function initStudioUI() {
     syncCanvasCursor();
     if (StudioState.studioMode === 'tiles') {
       if (!wasPanning) {
-        window.SubtileStudioUI?.handleViewportMouseUp(mouseX, mouseY, e, StudioState);
+        const point = canvasPointFromEvent(e);
+        window.SubtileStudioUI?.handleViewportMouseUp(point.x, point.y, e, StudioState);
       }
       return;
     }

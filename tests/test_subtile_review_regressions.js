@@ -119,6 +119,7 @@ delete global.document;
     getAttribute(k) { return this.attrs[k] ?? null; }
     hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); }
     removeAttribute(k) { delete this.attrs[k]; }
+    focus() { document.activeElement = this; }
     contains(node) { for (let c = node; c; c = c.parentElement) if (c === this) return true; return false; }
     addEventListener(type, fn) { this.listeners[type] = fn; }
     appendChild(child) {
@@ -301,6 +302,30 @@ delete global.document;
   assert.strictEqual(studio.state.dirtyFamilyIds.has(emptyCustom.family.id), false, 'Saving clears dirty state');
   assert.ok(domNodes.btnTileDockSave.classList.contains('is-saved'), 'Save button switches to saved state');
   assert.strictEqual(saveLabelSpan.textContent, 'Salvo');
+
+  ve.state.selectedShapeIds = ['shape-rect-1'];
+  studio.refresh();
+  const props = domNodes.vecPropsContainer;
+  const stroke = props.querySelector('#vecPropStrokeChk');
+  stroke.checked = true;
+  document.activeElement = stroke;
+  stroke.listeners.change({ target: stroke });
+  const cap = props.querySelector('#vecPropStrokeCap');
+  const width = props.querySelector('#vecPropStrokeW');
+  assert.strictEqual(width.hasAttribute('disabled'), false, 'Turning on the stroke enables width immediately');
+  document.activeElement = cap;
+  cap.value = 'square';
+  cap.listeners.change({ target: cap });
+  document.activeElement = width;
+  width.value = '12.5';
+  width.listeners.change({ target: width });
+  const strokedShape = LibraryStore.getFamilyById(emptyCustom.family.id).shapes[0];
+  assert.strictEqual(strokedShape.strokeCap, 'square', 'Changing width preserves the cap after a focused edit');
+  assert.strictEqual(strokedShape.strokeWeight, 0.125);
+  assert.strictEqual(props.querySelector('#vecPropStrokeW'), width, 'Editing a stroke keeps the focused input');
+  assert.strictEqual(ve.state.toolDefaults.lineCap, 'square');
+  assert.strictEqual(ve.state.toolDefaults.lineWeight, 0.125);
+  document.activeElement = null;
 
   studio.selectFamily('elbow-ribbon');
   assert.strictEqual(studio.renameActiveFamily('Hack').changed, false, 'Built-in protected piece cannot be renamed');

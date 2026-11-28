@@ -69,9 +69,15 @@ svgStyle.strokeCap('ROUND');
 svgStyle.line(0, 0, 10, 10);
 svgStyle.pop();
 svgStyle.rect(0, 0, 10, 10);
+svgStyle.strokeCap('square');
+svgStyle.line(0, 0, 10, 10);
+svgStyle.strokeCap('SQUARE');
+svgStyle.line(0, 0, 10, 10);
 
 const styleOut = svgStyle.toSVGString();
 assert.ok(styleOut.includes('stroke-linecap="round"'), 'strokeCap(ROUND) must emit stroke-linecap="round"');
+assert.ok(styleOut.includes('stroke-linecap="square"'), 'The editor square cap extends the stroke');
+assert.ok(styleOut.includes('stroke-linecap="butt"'), 'The legacy SQUARE cap stays flush');
 assert.ok(styleOut.includes('fill="#111111" stroke="#222222" stroke-width="2"'), 'pop() must restore prior fill/stroke/weight');
 console.log('✓ Style stack push/pop and stroke-linecap/join verified.');
 

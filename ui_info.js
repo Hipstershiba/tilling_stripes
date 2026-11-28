@@ -155,7 +155,11 @@
         "body": [
             "Seleção (V): mova, redimensione ou gire pelo centro da seleção. Alt+arraste duplica; Shift restringe o movimento.",
             "Seleção direta (A): ajuste nós e curvas. Arraste o corpo para mover o objeto inteiro; Alt+arraste o corpo duplica. Alt+clique no segmento insere um nó; duplo clique alterna canto e curva suave.",
-            "Caneta (P): clique cria cantos; arraste cria curvas. Clique no início para fechar, Enter conclui e Escape cancela.",
+            "Cantos dinâmicos: arraste o círculo num vértice entre retas ou curvas. Selecione âncoras com clique ou Shift+clique para limitar o ajuste a elas.",
+            "Alt+clique no círculo alterna entre arredondado, invertido e chanfro. Use as setas para cima e para baixo durante o arraste para trocar o tipo.",
+            "Caneta (P): clique cria cantos e arraste puxa alças Bézier. Shift limita o ângulo a passos de 45°. Mantenha Alt durante o arraste para ajustar a alça de saída sem mover a de entrada.",
+            "Volte à primeira âncora para fechar. Arraste nela para ajustar a alça de chegada. Ctrl+clique (Cmd no Mac) ou Enter conclui aberto. Esc cancela.",
+            "Selecione uma forma e use Alt+arraste em uma âncora com a Caneta para criar novas alças. Alt+clique remove as alças.",
             "Selecione uma forma para editar geometria e aparência. Peças protegidas exigem Criar cópia antes da edição.",
             "Encaixe alinha o desenho à grade. A divisão 1/6 ajuda a conectar as fitas nas bordas."
         ]

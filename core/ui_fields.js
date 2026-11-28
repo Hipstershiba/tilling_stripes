@@ -24,7 +24,8 @@
       label.htmlFor = field.id;
       if (field.id === 'vecPropStrokeW' && label.textContent !== 'Espess. %') label.textContent = 'Espess. %';
       const named = {vecPropNodeX: 'Nó X em unidades da peça', vecPropNodeY: 'Nó Y em unidades da peça',
-        vecPropStrokeW: 'Espessura do traço em porcentagem da peça', vecPropStrokeCap: 'Ponta do traço', vecPropFillRule: 'Regra de preenchimento'};
+        vecPropStrokeW: 'Espessura do traço em porcentagem da peça', vecPropStrokeCap: 'Ponta do traço', vecPropFillRule: 'Regra de preenchimento',
+        'vecField-lineWeight': 'Espessura do traço em porcentagem da peça', 'vecField-lineCap': 'Ponta do traço'};
       const coordinate = field.type === 'number' && !field.dataset.sint && !field.dataset.sdeg && !['starRatio','innerRatio','polygonSides','polygonStarRatio','arcInnerRatio'].includes(key);
       const existingLabel = typeof field.getAttribute === 'function' ? field.getAttribute('aria-label') : '';
       const name = named[field.id]

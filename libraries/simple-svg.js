@@ -114,8 +114,8 @@ class SimpleSVG {
     strokeCap(cap) {
         const map = {
             round: 'round', ROUND: 'round',
-            square: 'butt', SQUARE: 'butt', butt: 'butt',
-            project: 'square', PROJECT: 'square'
+            SQUARE: 'butt', butt: 'butt',
+            square: 'square', project: 'square', PROJECT: 'square'
         };
         this.currentStrokeCap = map[cap] || null;
     }

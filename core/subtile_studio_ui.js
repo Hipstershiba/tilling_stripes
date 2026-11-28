@@ -668,13 +668,18 @@
     if (options.clipToTile !== undefined) {
       patch.clipToTile = Boolean(options.clipToTile);
     }
-    const res = store.updateFamily(familyId, patch);
+    const res = store.updateFamily(familyId, patch, { strokeStyleOnly: options.strokeStyleOnly });
     markFamilyDirty(familyId);
     if (ve && options.recordUndo !== false && res && res.family) {
       ve.recordFamilySnapshot(familyId, res.family.shapes, res.family.clipToTile);
     }
-    refresh();
-    requestHostRedraw();
+    if (options.strokeStyleOnly && res?.event?.hasSameVariantLayout && isTilesMode()) {
+      renderTopBarControls();
+      syncPieceHeaderSaveState();
+    } else {
+      refresh();
+      requestHostRedraw();
+    }
     return true;
   }
 
@@ -711,7 +716,7 @@
     }
 
     if (ve?.state?.penSession && ve.state.penSession.familyId === famDoc.id) {
-      if ((ve.state.penSession.nodes || []).length >= 2) {
+      if (!ve.state.dragOp && ve.state.penSession.nodes.length >= 2) {
         const committed = ve.finalizePenPath(famDoc, false);
         if (committed) commitFamilyShapes(famDoc.id, committed);
       } else {
@@ -1725,6 +1730,7 @@
         if (imgSrc) {
           const img = document.createElement('img');
           img.src = imgSrc;
+          img.dataset.thumbTileId = item.tileIds[0];
           img.alt = '';
           btn.appendChild(img);
         }
@@ -2483,6 +2489,7 @@
           if (thumbSrc) {
             const img = document.createElement('img');
             img.src = thumbSrc;
+            img.dataset.thumbTileId = masterTileId;
             img.alt = fam.name;
             thumbWrap.appendChild(img);
           }
@@ -2707,9 +2714,19 @@
     }
   }
 
+  function strokeCapOptions(cap) {
+    return [['butt', 'Reta'], ['round', 'Redonda'], ['square', 'Quadrada']]
+      .map(([value, label]) => `<option value="${value}" ${cap === value ? 'selected' : ''}>${label}</option>`)
+      .join('');
+  }
+
+  function strokeWeightFromPercent(value) {
+    return Math.max(0.005, Math.min(1, Number(value) / 100));
+  }
+
   function renderShapePropsPanel(forceRebuild = false) {
     if (typeof document === 'undefined') return;
-    const { ve, vb } = resolveDeps();
+    const { ve, vb, vr } = resolveDeps();
     const container = document.getElementById('vecPropsContainer');
     const selBadge = document.getElementById('vecSelectionBadge');
     const toolLabelEl = document.getElementById('vecToolContextLabel');
@@ -2838,7 +2855,7 @@
       penBlock.innerHTML = `
         <div class="vec-subblock-title">Caneta · ${nPts} ${nPts === 1 ? 'nó' : 'nós'}</div>
         <div class="vec-inline-actions">
-          <button type="button" class="mini-btn accent" data-pen-act="close" ${nPts < 3 ? 'disabled' : ''}>Fechar Contorno</button>
+          <button type="button" class="mini-btn accent" data-pen-act="close" ${!ve.canClosePenPath(ve.state.penSession.nodes) ? 'disabled' : ''}>Fechar Contorno</button>
           <button type="button" class="mini-btn" data-pen-act="open" ${nPts < 2 ? 'disabled' : ''}>Finalizar Aberto</button>
           <button type="button" class="mini-btn danger" data-pen-act="cancel">Cancelar</button>
         </div>
@@ -2847,9 +2864,7 @@
         btn.addEventListener('click', () => {
           const act = btn.dataset.penAct;
           if (act === 'cancel') {
-            ve.state.penSession = null;
-            ve.state.workingShapes = null;
-            ve.state.workingFamilyId = null;
+            cancelVectorPreview();
             renderShapePropsPanel(true);
             requestHostRedraw();
             return;
@@ -2953,7 +2968,7 @@
       container.appendChild(appearanceFields);
       const tool = ve.state.activeTool;
       const defs = ve.state.toolDefaults;
-      if (tool === 'rect' || tool === 'polygon' || tool === 'arc' || tool === 'line') {
+      if (['rect', 'polygon', 'arc', 'line', 'pen'].includes(tool)) {
         const defBlock = document.createElement('div');
         defBlock.className = 'vec-props-subblock';
         let fieldsHTML = '';
@@ -2977,9 +2992,11 @@
               </select>
             </div>
           `;
-        } else if (tool === 'line') {
+        } else {
+          const cap = defs.lineCap || (tool === 'line' ? 'butt' : 'round');
           fieldsHTML = `
-            <div class="vec-prop-field"><label>Espess.</label><input type="number" step="0.02" min="0.01" max="1" data-tdef="lineWeight" value="${defs.lineWeight}"></div>
+            <div class="vec-prop-field"><label>Espess. %</label><input type="number" step="0.5" min="0.5" max="100" data-tdef="lineWeight" value="${Number((defs.lineWeight * 100).toFixed(2))}"></div>
+            <div class="vec-prop-field"><label>Ponta</label><select data-tdef="lineCap">${strokeCapOptions(cap)}</select></div>
           `;
         }
         defBlock.innerHTML = `
@@ -2990,6 +3007,8 @@
           inp.addEventListener('change', () => {
             const k = inp.dataset.tdef;
             if (inp.tagName === 'SELECT') defs[k] = inp.value;
+            else if (k === 'lineWeight' && inp.value && Number.isFinite(Number(inp.value))) defs.lineWeight = strokeWeightFromPercent(inp.value);
+            else if (k === 'lineWeight') inp.value = Number((defs.lineWeight * 100).toFixed(2));
             else defs[k] = parseFloat(inp.value) || 0;
           });
         });
@@ -3007,7 +3026,7 @@
     const hasFill = primary.fill !== false;
     const hasStroke = Boolean(primary.stroke);
     const weightVal = Number(((Number(primary.strokeWeight) || 0.08) * 100).toFixed(2));
-    const capVal = primary.strokeCap || 'round';
+    const capVal = vr.normalizeStrokeCap(primary.strokeCap);
     const ruleVal = primary.fillRule || 'evenodd';
 
     styleBlock.innerHTML = `
@@ -3028,9 +3047,7 @@
           <div class="vec-prop-field">
             <label>Ponta</label>
             <select id="vecPropStrokeCap" ${!hasStroke ? 'disabled' : ''}>
-              <option value="butt" ${capVal === 'butt' ? 'selected' : ''}>Reta</option>
-              <option value="round" ${capVal === 'round' ? 'selected' : ''}>Redonda</option>
-              <option value="square" ${capVal === 'square' ? 'selected' : ''}>Quadrada</option>
+              ${strokeCapOptions(capVal)}
             </select>
           </div>
         </div>
@@ -3044,11 +3061,30 @@
     `;
 
     const patchSelectedStyle = (patch) => {
-      const nextShapes = shapes.map((s) => {
-        if (!s || !selSet.has(s.id)) return JSON.parse(JSON.stringify(s));
-        return { ...JSON.parse(JSON.stringify(s)), ...patch };
+      const current = getSelectedFamilyDoc();
+      if (current?.id !== famDoc.id) return;
+      const ids = new Set(ve.state.selectedShapeIds);
+      const fields = Object.keys(patch);
+      let changed = false;
+      const nextShapes = current.shapes.map((shape) => {
+        if (!ids.has(shape.id) || fields.every((key) => shape[key] === patch[key])) return shape;
+        changed = true;
+        return { ...shape, ...patch };
       });
-      commitFamilyShapes(famDoc.id, nextShapes);
+      if (current.shapes.some((shape) => ids.has(shape.id))) {
+        if (patch.strokeWeight !== undefined) ve.state.toolDefaults.lineWeight = patch.strokeWeight;
+        if (patch.strokeCap !== undefined) ve.state.toolDefaults.lineCap = patch.strokeCap;
+      }
+      if (changed) {
+        const strokeStyleOnly = fields.every((key) => key === 'strokeWeight' || key === 'strokeCap');
+        const focused = document.activeElement;
+        commitFamilyShapes(current.id, nextShapes, { strokeStyleOnly });
+        if ((patch.stroke !== undefined || patch.fill !== undefined) && styleBlock.contains(focused) &&
+          container.contains(focused) && focused.id) {
+          renderShapePropsPanel(true);
+          container.querySelector(`#${focused.id}`)?.focus({ preventScroll: true });
+        }
+      }
     };
 
     styleBlock.querySelector('#vecPropFillChk')?.addEventListener('change', (e) => {
@@ -3060,7 +3096,8 @@
       patchSelectedStyle(strokeOn ? { stroke: true } : { stroke: false, fill: true });
     });
     styleBlock.querySelector('#vecPropStrokeW')?.addEventListener('change', (e) => {
-      const w = Math.max(0.005, Math.min(1, (parseFloat(e.target.value) / 100) || 0.08));
+      if (!e.target.value || !Number.isFinite(Number(e.target.value))) return;
+      const w = strokeWeightFromPercent(e.target.value);
       patchSelectedStyle({ strokeWeight: w });
     });
     styleBlock.querySelector('#vecPropStrokeCap')?.addEventListener('change', (e) => {
@@ -3708,6 +3745,11 @@
     syncPieceHeaderSaveState();
   }
 
+  function refreshStrokePreviews() {
+    renderD4LivePanel();
+    renderLibraryInspectorPreview();
+  }
+
   function setInspectorPanel(panel, focusTab = false) {
     if (!['layers', 'properties', 'library', 'variants'].includes(panel)) return;
     if (panel === 'library' && typeof window !== 'undefined' && window.WorkspaceNavigation?.openLibrary) {
@@ -3981,7 +4023,7 @@
         if (d4 && typeof d4.applyD4ToContext === 'function') {
           d4.applyD4ToContext(p, selectedTransform);
         }
-        ve.renderEditorOverlay(p, innerSide, activeShapes, Boolean(fam.builtIn || fam.protected));
+        ve.renderEditorOverlay(p, innerSide, activeShapes, Boolean(fam.builtIn || fam.protected), (studioState.zoomPercent || 100) / 100);
         p.pop();
       }
 
@@ -4008,8 +4050,9 @@
     const half = side / 2;
     const insideCell = lx >= cx - half && lx <= cx + half && ly >= cy - half && ly <= cy + half;
     const hitRadiusNorm = Math.max(0.018, Math.min(0.045, 9 / Math.max(80, effInner * scale)));
+    const penDragThreshold = 3 / (effInner * scale);
 
-    return { u, v, insideCell, hitRadiusNorm };
+    return { u, v, insideCell, hitRadiusNorm, penDragThreshold, cornerOffset: 14 / (effInner * scale), cornerHitRadius: 6 / (effInner * scale) };
   }
 
   function handleViewportMouseDown(mx, my, e, studioState) {
@@ -4026,7 +4069,10 @@
       shiftKey: Boolean(e && e.shiftKey),
       altKey: Boolean(e && e.altKey),
       ctrlKey: Boolean(e && e.ctrlKey),
-      metaKey: Boolean(e && e.metaKey)
+      metaKey: Boolean(e && e.metaKey),
+      penDragThreshold: mapped.penDragThreshold,
+      cornerOffset: mapped.cornerOffset,
+      cornerHitRadius: mapped.cornerHitRadius
     };
 
     const res = ve.onPointerDown(mapped.u, mapped.v, mods, famDoc, mapped.hitRadiusNorm);
@@ -4055,7 +4101,7 @@
     return Boolean(res.handled);
   }
 
-  function handleViewportMouseDragged(mx, my, studioState) {
+  function handleViewportMouseDragged(mx, my, studioState, e) {
     const { ve } = resolveDeps();
     if (!isTilesMode(studioState) || !ve) return false;
 
@@ -4067,9 +4113,9 @@
     if (!famDoc) return false;
 
     const mods = {
-      shiftKey: Boolean(studioState.isShiftDown),
-      altKey: Boolean(studioState.isAltDown || (typeof window !== 'undefined' && window.keyIsDown && window.keyIsDown(18))),
-      metaKey: false
+      shiftKey: e?.shiftKey ?? Boolean(studioState.isShiftDown),
+      altKey: e?.altKey ?? Boolean(studioState.isAltDown),
+      metaKey: Boolean(e?.metaKey)
     };
 
     const changed = ve.onPointerMove(mapped.u, mapped.v, mods, famDoc, mapped.hitRadiusNorm);
@@ -4085,16 +4131,18 @@
     return changed;
   }
 
-  function handleViewportMouseUp(_mx, _my, _e, studioState) {
+  function handleViewportMouseUp(mx, my, e, studioState) {
     const { ve } = resolveDeps();
     if (!isTilesMode(studioState) || !ve) return false;
     // Global mouseup also runs over the inspector. Rebuilding its controls here
     // detaches the clicked checkbox/button before the browser dispatches click.
-    if (!ve.state.dragOp) return false;
+    if (!ve.state.dragOp || (e?.button !== undefined && e.button !== 0)) return false;
     const famDoc = getSelectedFamilyDoc();
     if (!famDoc) return false;
 
-    const res = ve.onPointerUp(famDoc);
+    const mapped = screenToNormalizedMaster(mx, my, studioState);
+    const pointer = mapped && e ? { u: mapped.u, v: mapped.v, shiftKey: e.shiftKey, altKey: e.altKey } : undefined;
+    const res = ve.onPointerUp(famDoc, pointer);
     if (res.commitShapes) {
       commitFamilyShapes(famDoc.id, res.commitShapes);
       return true;
@@ -4106,9 +4154,10 @@
     return false;
   }
 
-  function handleViewportDoubleClick(mx, my, studioState) {
+  function handleViewportDoubleClick(mx, my, studioState, e) {
     const { ve } = resolveDeps();
     if (!isTilesMode(studioState) || !ve) return false;
+    if (e?.altKey && ve.state.activeTool === 'direct') return true;
     const mapped = screenToNormalizedMaster(mx, my, studioState);
     if (!mapped || !mapped.insideCell) return false;
 
@@ -4132,7 +4181,7 @@
     return false;
   }
 
-  function handleViewportMouseMoved(mx, my, studioState) {
+  function handleViewportMouseMoved(mx, my, studioState, e) {
     const { ve } = resolveDeps();
     if (!isTilesMode(studioState) || !uiState.lastMasterCellRect) return false;
     const mapped = screenToNormalizedMaster(mx, my, studioState);
@@ -4141,8 +4190,9 @@
     uiState.hoverNorm = mapped.insideCell ? { nx: mapped.u, ny: mapped.v } : null;
 
     const famDoc = getSelectedFamilyDoc();
-    if (ve && famDoc && !famDoc.builtIn && ve.state.activeTool === 'pen' && ve.state.penSession) {
-      ve.onPointerMove(mapped.u, mapped.v, { shiftKey: Boolean(studioState.isShiftDown) }, famDoc, mapped.hitRadiusNorm);
+    if (ve && famDoc && ve.state.activeTool === 'pen' && ve.state.penSession && !ve.state.dragOp) {
+      const mods = { shiftKey: e?.shiftKey ?? Boolean(studioState.isShiftDown), metaKey: Boolean(e?.metaKey) };
+      ve.onPointerMove(mapped.u, mapped.v, mods, famDoc, mapped.hitRadiusNorm);
       requestHostRedraw();
     }
 
@@ -4176,7 +4226,12 @@
     const grid = `${fam.name} • #${activeTileId} (${repKey}) • ${fam.tileIds.length}v • ${previewLabels[uiState.previewMode] || ''}`;
 
     let hover;
-    if (uiState.hoverNorm) {
+    const op = ve?.state.dragOp;
+    if (op?.type === 'live-corner' && Number.isFinite(op.radius)) {
+      const titles = { round: 'Arredondado', inverted: 'Invertido', chamfer: 'Chanfro' };
+      const radius = (op.radius * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+      hover = `${titles[op.style]} · ${op.style === 'chamfer' ? 'L' : 'R'} ${radius}%`;
+    } else if (uiState.hoverNorm) {
       const xStr = uiState.hoverNorm.nx >= 0 ? `+${uiState.hoverNorm.nx.toFixed(3)}` : uiState.hoverNorm.nx.toFixed(3);
       const yStr = uiState.hoverNorm.ny >= 0 ? `+${uiState.hoverNorm.ny.toFixed(3)}` : uiState.hoverNorm.ny.toFixed(3);
       hover = `X: ${xStr}  Y: ${yStr}`;
@@ -4745,14 +4800,9 @@
     // Delete / Backspace removes selected nodes (direct) or selected shapes (select)
     if ((e.key === 'Delete' || e.key === 'Backspace') && isEditable) {
       e.preventDefault();
-      if (ve.state.penSession && ve.state.penSession.nodes.length > 0) {
-        ve.state.penSession.nodes.pop();
-        if (ve.state.penSession.nodes.length === 0) {
-          ve.state.penSession = null;
-          ve.state.workingShapes = null;
-          ve.state.workingFamilyId = null;
-        }
+      if (ve.removeLastPenAnchor(famDoc)) {
         renderShapePropsPanel(true);
+        renderD4LivePanel();
         requestHostRedraw();
         return true;
       }
@@ -4788,6 +4838,16 @@
     // Arrow key precision nudging in normalized coordinates
     if (isEditable && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
+      if (ve.state.dragOp?.type === 'live-corner') {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          ve.cycleLiveCornerStyle(e.key === 'ArrowUp' ? 1 : -1);
+          const draft = ve.state.workingShapes || famDoc.shapes;
+          updateLiveDragD4Preview(draft, famDoc.clipToTile);
+          hostCtx?.updateStatusBar?.();
+          requestHostRedraw();
+        }
+        return true;
+      }
       const baseStep = ve.state.gridDiv > 0 ? (1 / (ve.state.gridDiv * 4)) : 0.01;
       const step = e.shiftKey ? baseStep * 4 : baseStep;
       const du = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
@@ -4848,6 +4908,7 @@
     state: uiState,
     init,
     refresh,
+    refreshStrokePreviews,
     isTilesMode,
     openTilesStudio,
     closeTilesStudio,

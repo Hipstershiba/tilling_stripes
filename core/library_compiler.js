@@ -190,7 +190,7 @@
   /**
    * Compiles a library document into runtime arrays/maps compatible with window.TileRegistry.
    */
-  function compileLibrary(rawDoc) {
+  function compileLibrary(rawDoc, previous) {
     const { d4, vr, det, lib } = getDeps();
     const doc = sanitizeLibraryDoc(rawDoc);
     const groupById = new Map(doc.groups.map((g) => [g.id, g]));
@@ -203,49 +203,25 @@
     const variantKeyToId = new Map();
     const idMeta = [];
     const familyMetaById = new Map();
+    const familyRenderCache = new Map();
 
     for (let fIdx = 0; fIdx < doc.families.length; fIdx++) {
       const fam = doc.families[fIdx];
       const grp = groupById.get(fam.groupId);
       const groupName = grp ? grp.name : (fam.group || 'Minhas Peças');
 
-      let orbitInfo;
-      let renderReps;
-      let localD4Map;
-
-      if (fam.builtIn && fam.legacyOrbitOverride) {
-        const ov = fam.legacyOrbitOverride;
-        const detected = det.detectMasterD4(fam);
-        renderReps = ov.reps.slice();
-        const actionReps = Array.isArray(ov.actionReps) ? ov.actionReps : renderReps;
-        localD4Map = det.buildCosetActionTable(ov.stabilizer, actionReps, d4);
-        orbitInfo = {
-          orbitType: ov.orbitType,
-          label: ov.label || detected.label,
-          orbitSize: renderReps.length,
-          stabilizer: ov.stabilizer.slice(),
-          variantTransforms: renderReps,
-          variantSuffixes: [],
-          isFullySymmetric: renderReps.length === 1,
-          isAxisInvariant: ov.stabilizer.includes('mx') || ov.stabilizer.includes('my'),
-          isDiagInvariant: ov.stabilizer.includes('md') || ov.stabilizer.includes('mad'),
-          geometricOrbitType: detected.orbitType
-        };
-      } else {
-        const detected = det.detectMasterD4(fam);
-        renderReps = detected.variantTransforms;
-        localD4Map = detected.localD4Map;
-        orbitInfo = detected;
+      const key = JSON.stringify([fam.shapes, fam.clipToTile, fam.builtIn, fam.isCanonicalEmpty, fam.legacyOrbitOverride]);
+      let geometry = previous?.familyRenderCache?.get(fam.id);
+      if (geometry?.key !== key) {
+        geometry = compileFamilyGeometry(fam, key, d4, vr, det);
       }
+      familyRenderCache.set(fam.id, geometry);
+      const { orbitInfo, renderReps, localD4Map, renderers } = geometry;
 
       const famTileIds = [];
       for (let vIdx = 0; vIdx < renderReps.length; vIdx++) {
         const repTransform = renderReps[vIdx];
         const globalId = TILE_RENDERERS.length;
-
-        const renderer = fam.isCanonicalEmpty
-          ? function emptyCanonicalTile() {}
-          : vr.createVariantRenderer(fam, repTransform);
 
         let variantName;
         if (Array.isArray(fam.variantNames) && typeof fam.variantNames[vIdx] === 'string' && fam.variantNames[vIdx].trim()) {
@@ -255,7 +231,7 @@
           variantName = suffix ? `${fam.name} ${suffix}` : fam.name;
         }
 
-        TILE_RENDERERS.push(renderer);
+        TILE_RENDERERS.push(renderers[vIdx]);
         TILE_NAMES.push(variantName);
         famTileIds.push(globalId);
 
@@ -320,8 +296,38 @@
       variantKeyToId,
       idMeta,
       familyMetaById,
+      familyRenderCache,
       totalTiles: TILE_RENDERERS.length
     };
+  }
+
+  function compileFamilyGeometry(fam, key, d4, vr, det) {
+    const detected = det.detectMasterD4(fam);
+    let orbitInfo = detected;
+    let renderReps = detected.variantTransforms;
+    let localD4Map = detected.localD4Map;
+    if (fam.builtIn && fam.legacyOrbitOverride) {
+      const ov = fam.legacyOrbitOverride;
+      renderReps = ov.reps.slice();
+      const actionReps = Array.isArray(ov.actionReps) ? ov.actionReps : renderReps;
+      localD4Map = det.buildCosetActionTable(ov.stabilizer, actionReps, d4);
+      orbitInfo = {
+        orbitType: ov.orbitType,
+        label: ov.label || detected.label,
+        orbitSize: renderReps.length,
+        stabilizer: ov.stabilizer.slice(),
+        variantTransforms: renderReps,
+        variantSuffixes: [],
+        isFullySymmetric: renderReps.length === 1,
+        isAxisInvariant: ov.stabilizer.includes('mx') || ov.stabilizer.includes('my'),
+        isDiagInvariant: ov.stabilizer.includes('md') || ov.stabilizer.includes('mad'),
+        geometricOrbitType: detected.orbitType
+      };
+    }
+    const renderers = renderReps.map((transform) => fam.isCanonicalEmpty
+      ? function emptyCanonicalTile() {}
+      : vr.createVariantRenderer(fam, transform));
+    return { key, orbitInfo, renderReps, localD4Map, renderers };
   }
 
   /**

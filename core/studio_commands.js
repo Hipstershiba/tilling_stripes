@@ -13,8 +13,8 @@
     ],
     tiles: [
       ['select', 'Seleção', 'V', 'vecToolSelect', 'Shift mantém proporção/ângulo; Alt escala pelo centro.'],
-      ['direct', 'Seleção direta', 'A', 'vecToolDirect', 'Edita nós e alças Bezier. Shift adiciona à seleção.'],
-      ['pen', 'Caneta', 'P', 'vecToolPen', 'Enter conclui; Escape cancela. Trocar ferramenta conclui um caminho válido, sem arrasto em andamento.'],
+      ['direct', 'Seleção direta', 'A', 'vecToolDirect', 'Edita âncoras, alças Bézier e cantos dinâmicos.'],
+      ['pen', 'Caneta', 'P', 'vecToolPen', 'Clique para criar cantos. Arraste para puxar alças Bézier.'],
       ['rect', 'Retângulo', 'M', 'vecToolRect', 'Shift mantém 1:1; Alt desenha pelo centro.'],
       ['ellipse', 'Elipse', 'L', 'vecToolEllipse', 'Shift mantém 1:1; Alt desenha pelo centro.'],
       ['polygon', 'Polígono', 'G', 'vecToolPolygon'],
